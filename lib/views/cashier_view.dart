@@ -215,11 +215,42 @@ class _CashierViewState extends State<CashierView> {
   double get _totalProfit => _totalPrice - _totalCost;
   int get _totalLineItems => _cart.length;
 
+  List<int> _buildDynamicNominals(double total) {
+    final totalInt = total.ceil();
+    final Set<int> candidates = {};
+
+    // Pecahan uang standar Indonesia
+    const standardBills = [5000, 10000, 20000, 50000, 100000];
+    for (final bill in standardBills) {
+      if (bill > totalInt) candidates.add(bill);
+    }
+
+    // Pembulatan pintar ke kelipatan 5.000 dan 10.000 terdekat di atas total
+    // Misal total 32.000 -> otomatis muncul 35.000 & 40.000
+    final next5k = ((totalInt / 5000).ceil()) * 5000;
+    if (next5k > totalInt) candidates.add(next5k);
+
+    final next10k = ((totalInt / 10000).ceil()) * 10000;
+    if (next10k > totalInt) candidates.add(next10k);
+
+    // Jika belanja di atas 100rb, tambah kelipatan 50rb & 100rb di atasnya
+    if (totalInt >= 100000) {
+      final next50k = ((totalInt / 50000).ceil()) * 50000;
+      if (next50k > totalInt) candidates.add(next50k);
+      final next100k = ((totalInt / 100000).ceil()) * 100000;
+      if (next100k > totalInt) candidates.add(next100k);
+    }
+
+    final sorted = candidates.toList()..sort();
+    return sorted;
+  }
+
   void _openPaymentDialog() {
     if (_cart.isEmpty) return;
 
     final cashCtrl = TextEditingController(text: formatRibuan(_totalPrice));
     final total = _totalPrice;
+    final dynamicNominals = _buildDynamicNominals(total);
 
     showDialog(
       context: context,
@@ -232,7 +263,7 @@ class _CashierViewState extends State<CashierView> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: const Text('Konfirmasi Pembayaran'),
             content: SizedBox(
-              width: 360,
+              width: 390,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,34 +291,46 @@ class _CashierViewState extends State<CashierView> {
                     controller: cashCtrl,
                     keyboardType: TextInputType.number,
                     inputFormatters: [ThousandsSeparatorInputFormatter()],
-                    decoration: const InputDecoration(
-                      labelText: 'Uang Diterima',
+                    decoration: InputDecoration(
+                      labelText: 'Uang Diterima (Input Manual)',
                       prefixText: 'Rp ',
-                      prefixIcon: Icon(Icons.payments_rounded),
+                      prefixIcon: const Icon(Icons.payments_rounded),
+                      suffixIcon: cashCtrl.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 18),
+                              tooltip: 'Hapus',
+                              onPressed: () {
+                                cashCtrl.clear();
+                                setDialogState(() {});
+                              },
+                            )
+                          : null,
                     ),
                     onChanged: (_) => setDialogState(() {}),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  const Text('Pilihan Cepat:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
                       ActionChip(
-                        label: const Text('Uang Pas'),
+                        avatar: const Icon(Icons.check_circle_outline_rounded, size: 16, color: Color(0xFF059669)),
+                        label: const Text('Uang Pas', style: TextStyle(fontWeight: FontWeight.bold)),
                         onPressed: () {
                           cashCtrl.text = formatRibuan(total);
                           setDialogState(() {});
                         },
                       ),
-                      for (final nominal in [20000, 50000, 100000])
-                        if (nominal >= total)
-                          ActionChip(
-                            label: Text(formatRupiah(nominal)),
-                            onPressed: () {
-                              cashCtrl.text = formatRibuan(nominal);
-                              setDialogState(() {});
-                            },
-                          ),
+                      for (final nominal in dynamicNominals)
+                        ActionChip(
+                          label: Text(formatRupiah(nominal)),
+                          onPressed: () {
+                            cashCtrl.text = formatRibuan(nominal);
+                            setDialogState(() {});
+                          },
+                        ),
                     ],
                   ),
                   const SizedBox(height: 14),
