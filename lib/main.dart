@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
+import 'utils.dart';
+import 'barcode_service.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -386,8 +391,24 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
   Future<void> _loginWithGoogle() async {
     setState(() => _isLoading = true);
     try {
-      final googleProvider = GoogleAuthProvider();
-      final userCredential = await FirebaseAuth.instance.signInWithPopup(googleProvider);
+      UserCredential userCredential;
+      if (kIsWeb) {
+        final googleProvider = GoogleAuthProvider();
+        userCredential = await FirebaseAuth.instance.signInWithPopup(googleProvider);
+      } else {
+        final googleSignIn = GoogleSignIn();
+        final googleUser = await googleSignIn.signIn();
+        if (googleUser == null) {
+          setState(() => _isLoading = false);
+          return;
+        }
+        final googleAuth = await googleUser.authentication;
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        userCredential = await FirebaseAuth.instance.signInWithCredential(credential);
+      }
       final user = userCredential.user;
 
       if (user != null) {
@@ -763,6 +784,251 @@ class OwnerDashboardShell extends StatefulWidget {
 
 class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   int _selectedIndex = 0;
+  StreamSubscription<QuerySnapshot>? _txSub;
+  bool _txListenerInitialized = false;
+  int _unreadTxCount = 0;
+  Map<String, dynamic> _latestStoreData = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _startTransactionNotificationListener();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkForAppUpdate(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    _txSub?.cancel();
+    super.dispose();
+  }
+
+  void _startTransactionNotificationListener() {
+    _txSub = FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('transactions')
+        .orderBy('createdAt', descending: true)
+        .limit(10)
+        .snapshots()
+        .listen((snap) {
+      if (!_txListenerInitialized) {
+        _txListenerInitialized = true;
+        return;
+      }
+      for (final change in snap.docChanges) {
+        if (change.type == DocumentChangeType.added) {
+          final doc = change.doc;
+          final d = doc.data();
+          if (d == null) continue;
+          final total = (d['total'] ?? 0).toDouble();
+          final cashier = (d['cashierName'] ?? 'Kasir').toString();
+          final ts = d['createdAt'] as Timestamp?;
+          final dt = ts?.toDate() ?? DateTime.now();
+          final rawItems = (d['items'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+
+          if (mounted) {
+            setState(() => _unreadTxCount++);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: const Color(0xFF0F172A),
+                duration: const Duration(seconds: 6),
+                content: Row(
+                  children: [
+                    const Icon(Icons.notifications_active_rounded, color: Color(0xFF10B981), size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Transaksi Baru • ${formatRupiah(total)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
+                          Text(
+                            'Kasir: $cashier (${rawItems.length} item)',
+                            style: const TextStyle(fontSize: 12, color: Colors.white70),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                action: SnackBarAction(
+                  label: 'LIHAT STRUK',
+                  textColor: const Color(0xFF34D399),
+                  onPressed: () {
+                    showReceiptDialog(
+                      context: context,
+                      storeName: (_latestStoreData['storeName'] ?? 'Toko Saya').toString(),
+                      storeAddress: (_latestStoreData['address'] ?? '').toString(),
+                      storePhone: (_latestStoreData['phone'] ?? '').toString(),
+                      logoBase64: (_latestStoreData['logoBase64'] ?? '').toString(),
+                      logoUrl: (_latestStoreData['logoUrl'] ?? '').toString(),
+                      cashierName: cashier,
+                      timestamp: dt,
+                      items: rawItems,
+                      total: total,
+                      cashReceived: (d['cashReceived'] as num?)?.toDouble(),
+                      changeAmount: (d['changeAmount'] as num?)?.toDouble(),
+                      transactionId: doc.id,
+                    );
+                  },
+                ),
+              ),
+            );
+          }
+        }
+      }
+    });
+  }
+
+  void _openNotificationsSheet({
+    required String storeName,
+    required String storeAddress,
+    required String storePhone,
+    required String logoBase64,
+    required String logoUrl,
+  }) {
+    setState(() => _unreadTxCount = 0);
+    final storeRef = FirebaseFirestore.instance.collection('stores').doc(widget.ownerId);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        minChildSize: 0.4,
+        builder: (_, scrollCtrl) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.notifications_rounded, color: Color(0xFF4F46E5)),
+                      SizedBox(width: 8),
+                      Text('Notifikasi Owner', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(ctx)),
+                ],
+              ),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  controller: scrollCtrl,
+                  children: [
+                    // 1. Peringatan Barang Menggantung
+                    StreamBuilder<QuerySnapshot>(
+                      stream: storeRef.collection('products').where('pendingReview', isEqualTo: true).snapshots(),
+                      builder: (context, pSnap) {
+                        final pending = pSnap.data?.docs ?? [];
+                        if (pending.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.amber.withOpacity(0.5)),
+                          ),
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 28),
+                            title: Text(
+                              '${pending.length} Barang Menggantung dari Kasir',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFFD97706)),
+                            ),
+                            subtitle: const Text('Harga beli & stok belum diisi. Ketuk untuk melengkapi.'),
+                            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _navigateTo(4); // Tab Barang
+                            },
+                          ),
+                        );
+                      },
+                    ),
+
+                    const Text('Transaksi Terbaru (Ketuk untuk Lihat Struk)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const SizedBox(height: 8),
+                    StreamBuilder<QuerySnapshot>(
+                      stream: storeRef.collection('transactions').orderBy('createdAt', descending: true).limit(15).snapshots(),
+                      builder: (context, txSnap) {
+                        if (!txSnap.hasData) return const Center(child: CircularProgressIndicator());
+                        final docs = txSnap.data!.docs;
+                        if (docs.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Center(child: Text('Belum ada notifikasi transaksi.')),
+                          );
+                        }
+                        return Column(
+                          children: docs.map((doc) {
+                            final d = doc.data() as Map<String, dynamic>;
+                            final total = (d['total'] ?? 0).toDouble();
+                            final cashier = (d['cashierName'] ?? 'Owner').toString();
+                            final ts = d['createdAt'] as Timestamp?;
+                            final dt = ts?.toDate() ?? DateTime.now();
+                            final rawItems = (d['items'] as List<dynamic>? ?? [])
+                                .map((e) => Map<String, dynamic>.from(e as Map))
+                                .toList();
+
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: CircleAvatar(
+                                backgroundColor: const Color(0xFF10B981).withOpacity(0.14),
+                                child: const Icon(Icons.receipt_long_rounded, color: Color(0xFF10B981), size: 20),
+                              ),
+                              title: Text('Transaksi ${formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text('Kasir: $cashier • ${rawItems.length} item • ${formatTanggalPendek(dt)} ${formatJam(dt)}'),
+                              trailing: const Text('Struk →', style: TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12)),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                showReceiptDialog(
+                                  context: context,
+                                  storeName: storeName,
+                                  storeAddress: storeAddress,
+                                  storePhone: storePhone,
+                                  logoBase64: logoBase64,
+                                  logoUrl: logoUrl,
+                                  cashierName: cashier,
+                                  timestamp: dt,
+                                  items: rawItems,
+                                  total: total,
+                                  cashReceived: (d['cashReceived'] as num?)?.toDouble(),
+                                  changeAmount: (d['changeAmount'] as num?)?.toDouble(),
+                                  transactionId: doc.id,
+                                );
+                              },
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _navigateTo(int index) {
     setState(() => _selectedIndex = index);
@@ -799,6 +1065,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
         final storeData = storeSnap.hasData && storeSnap.data!.exists
             ? (storeSnap.data!.data() as Map<String, dynamic>)
             : <String, dynamic>{};
+        _latestStoreData = storeData;
         final storeName = (storeData['storeName'] ?? 'Toko Saya').toString();
         final storeAddress = (storeData['address'] ?? '').toString();
         final storePhone = (storeData['phone'] ?? '').toString();
@@ -864,6 +1131,34 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
               ],
             ),
             actions: [
+              // Lonceng Notifikasi Real-Time + Badge Barang Menggantung
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('stores')
+                    .doc(widget.ownerId)
+                    .collection('products')
+                    .where('pendingReview', isEqualTo: true)
+                    .snapshots(),
+                builder: (context, pSnap) {
+                  final pendingCount = pSnap.data?.docs.length ?? 0;
+                  final totalBadge = _unreadTxCount + pendingCount;
+                  return IconButton(
+                    tooltip: 'Notifikasi Transaksi & Barang Menggantung',
+                    onPressed: () => _openNotificationsSheet(
+                      storeName: storeName,
+                      storeAddress: storeAddress,
+                      storePhone: storePhone,
+                      logoBase64: logoBase64,
+                      logoUrl: logoUrl,
+                    ),
+                    icon: Badge(
+                      isLabelVisible: totalBadge > 0,
+                      label: Text('$totalBadge'),
+                      child: const Icon(Icons.notifications_rounded),
+                    ),
+                  );
+                },
+              ),
               IconButton(
                 icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
                 tooltip: 'Ganti Tema',
@@ -874,6 +1169,11 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                 tooltip: 'Logout',
                 onPressed: () async {
                   await FirebaseAuth.instance.signOut();
+                  if (!kIsWeb) {
+                    try {
+                      await GoogleSignIn().signOut();
+                    } catch (_) {}
+                  }
                   if (mounted) {
                     Navigator.pushAndRemoveUntil(
                       context,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
+import '../barcode_service.dart';
 
 class CashierView extends StatefulWidget {
   final String ownerId;
@@ -57,6 +58,7 @@ class _CashierItem {
 
 class _CashierViewState extends State<CashierView> {
   final List<_CashierItem> _cart = [];
+  final _searchCtrl = TextEditingController();
   String _searchFilter = '';
 
   double _usedStockForProduct(String productId) {
@@ -75,10 +77,11 @@ class _CashierViewState extends State<CashierView> {
     required double stockPerQty,
     required double maxStock,
     String suffixKey = 'unit',
+    bool allowNegativeStock = false,
   }) {
     final neededStock = qtyToAdd * stockPerQty;
     final alreadyUsed = _usedStockForProduct(productId);
-    if (alreadyUsed + neededStock > maxStock + 0.0001) {
+    if (!allowNegativeStock && alreadyUsed + neededStock > maxStock + 0.0001) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Stok tidak mencukupi! Sisa stok: ${formatQty(maxStock)}')),
       );
@@ -100,10 +103,237 @@ class _CashierViewState extends State<CashierView> {
           costPrice: costPrice,
           qty: qtyToAdd,
           stockPerQty: stockPerQty,
-          maxStock: maxStock,
+          maxStock: allowNegativeStock ? 999999 : maxStock,
         ));
       });
     }
+  }
+
+  /// Tangani hasil scan barcode (dari Kamera HP maupun alat Scanner USB/Bluetooth)
+  Future<void> _handleBarcodeScanned(String rawCode) async {
+    final code = rawCode.trim();
+    if (code.isEmpty) return;
+
+    final snap = await FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('products')
+        .where('barcode', isEqualTo: code)
+        .limit(1)
+        .get();
+
+    if (snap.docs.isNotEmpty) {
+      final doc = snap.docs.first;
+      final d = doc.data();
+      final name = (d['name'] ?? '').toString();
+      final unit = (d['unit'] ?? 'Pcs').toString();
+      final price = (d['price'] ?? 0).toDouble();
+      final costPrice = (d['costPrice'] ?? 0).toDouble();
+      final stock = (d['stock'] ?? 0).toDouble();
+      final isPending = d['pendingReview'] == true;
+
+      _searchCtrl.clear();
+      setState(() => _searchFilter = '');
+
+      if (isFractionalUnit(unit) && !isPending) {
+        if (mounted) {
+          _showFractionalPicker(
+            productId: doc.id,
+            name: name,
+            unit: unit,
+            price: price,
+            costPrice: costPrice,
+            maxStock: stock,
+          );
+        }
+      } else {
+        _addToCart(
+          productId: doc.id,
+          name: name,
+          unit: unit,
+          price: price,
+          costPrice: costPrice,
+          qtyToAdd: 1,
+          stockPerQty: 1,
+          maxStock: stock,
+          allowNegativeStock: isPending,
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('+1 $name (${formatRupiah(price)})'),
+              duration: const Duration(seconds: 1),
+              backgroundColor: const Color(0xFF10B981),
+            ),
+          );
+        }
+      }
+      return;
+    }
+
+    // Jika barcode BELUM terdaftar di toko -> Mode Barang Menggantung (Quick-Sell)!
+    if (mounted) {
+      _searchCtrl.clear();
+      setState(() => _searchFilter = '');
+      _showPendingProductQuickSellDialog(code);
+    }
+  }
+
+  /// Dialog Barang Menggantung: Kasir cukup isi Harga Jual, Modal & Stok dilengkapi Owner/Admin nanti
+  void _showPendingProductQuickSellDialog(String barcode) {
+    final nameCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    bool isSearchingCatalog = true;
+    String statusNote = 'Mencari nama produk dari database barcode...';
+    bool startedLookup = false;
+
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          if (!startedLookup) {
+            startedLookup = true;
+            lookupProductByBarcode(barcode).then((found) {
+              if (c.mounted) {
+                setDialogState(() {
+                  isSearchingCatalog = false;
+                  if (found != null && found.isNotEmpty) {
+                    nameCtrl.text = found;
+                    statusNote = '✅ Nama produk ketemu otomatis dari database!';
+                  } else {
+                    statusNote = 'Produk belum ada di database, ketik nama singkat + harga jual.';
+                  }
+                });
+              }
+            });
+          }
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.bolt_rounded, color: Color(0xFFF59E0B)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Barang Baru (Mode Menggantung)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Barcode: $barcode', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 2),
+                        Text(
+                          isSearchingCatalog ? statusNote : statusNote,
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Produk',
+                      hintText: 'Misal: Snack Baru',
+                      suffixIcon: isSearchingCatalog
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Harga Jual (Rp)',
+                      prefixText: 'Rp ',
+                      hintText: 'Contoh: 5.000',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'ℹ️ Harga beli & stok akan menggantung dan otomatis memberi notifikasi ke Owner & Admin untuk dilengkapi.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF4F46E5),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                label: const Text('Jual Sekarang'),
+                onPressed: () async {
+                  final name = nameCtrl.text.trim().isNotEmpty ? nameCtrl.text.trim() : 'Produk #$barcode';
+                  final price = parseRupiahInput(priceCtrl.text);
+                  if (price <= 0) return;
+
+                  // Simpan ke Firestore dengan status pendingReview: true
+                  final docRef = await FirebaseFirestore.instance
+                      .collection('stores')
+                      .doc(widget.ownerId)
+                      .collection('products')
+                      .add({
+                    'name': name,
+                    'barcode': barcode,
+                    'pendingReview': true,
+                    'unit': 'Pcs',
+                    'packUnit': '',
+                    'packQty': 0,
+                    'packBuyPrice': 0,
+                    'packSellPrice': 0,
+                    'costPrice': 0,
+                    'price': price,
+                    'stock': 0,
+                    'updatedAt': FieldValue.serverTimestamp(),
+                  });
+
+                  saveToGlobalCatalog(barcode, name);
+
+                  if (c.mounted) Navigator.pop(c);
+                  _addToCart(
+                    productId: docRef.id,
+                    name: name,
+                    unit: 'Pcs',
+                    price: price,
+                    costPrice: 0,
+                    qtyToAdd: 1,
+                    stockPerQty: 1,
+                    maxStock: 999999,
+                    allowNegativeStock: true,
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _showFractionalPicker({
@@ -602,13 +832,52 @@ class _CashierViewState extends State<CashierView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              decoration: const InputDecoration(
-                hintText: 'Ketik nama barang yang dicari...',
-                prefixIcon: Icon(Icons.search_rounded),
-                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-              onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchCtrl,
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama barang / tembak barcode...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _searchFilter.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _searchFilter = '');
+                              },
+                            )
+                          : null,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    ),
+                    onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
+                    onSubmitted: (val) {
+                      if (val.trim().isNotEmpty) {
+                        _handleBarcodeScanned(val.trim());
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0EA5E9),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                  label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () async {
+                    final scanned = await showCameraBarcodeScanner(context);
+                    if (scanned != null && scanned.isNotEmpty) {
+                      await _handleBarcodeScanned(scanned);
+                    }
+                  },
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -618,11 +887,16 @@ class _CashierViewState extends State<CashierView> {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                   var docs = snap.data!.docs;
                   if (_searchFilter.isNotEmpty) {
-                    docs = docs.where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchFilter)).toList();
+                    docs = docs.where((doc) {
+                      final d = doc.data() as Map<String, dynamic>;
+                      final n = (d['name'] ?? '').toString().toLowerCase();
+                      final b = (d['barcode'] ?? '').toString().toLowerCase();
+                      return n.contains(_searchFilter) || b.contains(_searchFilter);
+                    }).toList();
                   }
 
                   if (docs.isEmpty) {
-                    return const Center(child: Text('Barang tidak ditemukan.'));
+                    return const Center(child: Text('Barang tidak ditemukan. Tekan Enter jika ini barcode baru.'));
                   }
 
                   return ListView.separated(

@@ -26,8 +26,8 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: "AIzaSyCWFN7HlFlz68g8L0Dg2Sv1gtX530abLxU",
-    appId: "1:797411612223:web:18ee783bfeeab3df0f4a8a",
+    apiKey: "AIzaSyAngrIhRC01lbT85y8hEnfpDXwrQuEpONw",
+    appId: "1:797411612223:android:ac541f7d654025570f4a8a",
     messagingSenderId: "797411612223",
     projectId: "smart-kasir-948e8",
     storageBucket: "smart-kasir-948e8.firebasestorage.app",

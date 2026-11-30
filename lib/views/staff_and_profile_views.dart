@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils.dart';
+import '../barcode_service.dart';
 
 // ==========================================
 // MANAJEMEN STAFF
@@ -547,11 +550,24 @@ class _StoreProfileViewState extends State<StoreProfileView> {
               if (user == null) {
                 throw 'Sesi Owner tidak ditemukan. Silakan login ulang.';
               }
-              final googleProvider = GoogleAuthProvider();
-              if (user.email != null) {
-                googleProvider.setCustomParameters({'login_hint': user.email!});
+              if (kIsWeb) {
+                final googleProvider = GoogleAuthProvider();
+                if (user.email != null) {
+                  googleProvider.setCustomParameters({'login_hint': user.email!});
+                }
+                await user.reauthenticateWithPopup(googleProvider);
+              } else {
+                final googleSignIn = GoogleSignIn();
+                await googleSignIn.signOut();
+                final googleUser = await googleSignIn.signIn();
+                if (googleUser == null) throw 'Verifikasi dibatalkan.';
+                final googleAuth = await googleUser.authentication;
+                final cred = GoogleAuthProvider.credential(
+                  accessToken: googleAuth.accessToken,
+                  idToken: googleAuth.idToken,
+                );
+                await user.reauthenticateWithCredential(cred);
               }
-              await user.reauthenticateWithPopup(googleProvider);
               setDialogState(() {
                 isGoogleVerified = true;
                 isVerifying = false;

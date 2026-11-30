@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "797411612223",
+    "project_id": "smart-kasir-948e8",
+    "storage_bucket": "smart-kasir-948e8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:797411612223:android:ac541f7d654025570f4a8a",
+        "android_client_info": {
+          "package_name": "com.ryustudio.smartkasir"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "797411612223-q5pr3677prr2rn45vdpieet8om4tig7a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ryustudio.smartkasir",
+            "certificate_hash": "4b8cd0d9560a0a769a1e69fd7b92ad5426c13998"
+          }
+        },
+        {
+          "client_id": "797411612223-bs0a9bvssh0pcenirmnlgvgcl79kkhqb.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAngrIhRC01lbT85y8hEnfpDXwrQuEpONw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "797411612223-bs0a9bvssh0pcenirmnlgvgcl79kkhqb.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

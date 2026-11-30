@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
+import '../barcode_service.dart';
 
 class ProductManagementView extends StatefulWidget {
   final String ownerId;
@@ -13,13 +14,14 @@ class ProductManagementView extends StatefulWidget {
 enum _ProductMode { regular, packAndRetail, bulk }
 
 class _ProductManagementViewState extends State<ProductManagementView> {
+  final _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
   static const List<String> _regularUnits = ['Pcs', 'Bungkus', 'Botol', 'Sachet', 'Kaleng', 'Cup'];
   static const List<String> _packUnits = ['Pak', 'Dus', 'Karton', 'Renceng', 'Bal', 'Slop', 'Lusin'];
   static const List<String> _bulkUnits = ['Kg', 'Liter'];
 
-  void _showAddOrEditDialog([DocumentSnapshot? doc]) {
+  void _showAddOrEditDialog([DocumentSnapshot? doc, String? initialBarcode]) {
     final d = doc?.data() as Map<String, dynamic>?;
 
     final existingUnit = (d?['unit'] ?? 'Pcs').toString();
@@ -38,7 +40,10 @@ class _ProductManagementViewState extends State<ProductManagementView> {
     String packUnit = _packUnits.contains(existingPackUnit) ? existingPackUnit : 'Pak';
     String bulkUnit = _bulkUnits.contains(existingUnit) ? existingUnit : 'Kg';
 
+    final barcodeCtrl = TextEditingController(text: initialBarcode ?? (d?['barcode'] ?? '').toString());
     final nameCtrl = TextEditingController(text: d?['name'] ?? '');
+    bool isLookingUp = false;
+    String lookupStatus = '';
 
     // Mode regular & bulk controllers
     final costPriceCtrl = TextEditingController(
@@ -90,10 +95,31 @@ class _ProductManagementViewState extends State<ProductManagementView> {
           final retailMargin = retailSell - retailCost;
           final packMargin = pSell - pBuy;
 
+          Future<void> triggerBarcodeLookup(String code) async {
+            final clean = code.trim();
+            if (clean.isEmpty) return;
+            setDialogState(() {
+              isLookingUp = true;
+              lookupStatus = 'Mencari nama produk di database...';
+            });
+            final foundName = await lookupProductByBarcode(clean);
+            setDialogState(() {
+              isLookingUp = false;
+              if (foundName != null && foundName.isNotEmpty) {
+                if (nameCtrl.text.trim().isEmpty) {
+                  nameCtrl.text = foundName;
+                }
+                lookupStatus = '✅ Ketemu: $foundName';
+              } else {
+                lookupStatus = 'Belum ada di database — silakan ketik nama produk manual.';
+              }
+            });
+          }
+
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: Text(
-              doc == null ? 'Input Barang Baru' : 'Ubah Data Barang',
+              doc == null ? 'Input Barang Baru' : 'Ubah / Lengkapi Data Barang',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             content: SizedBox(
@@ -103,6 +129,64 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Kolom Barcode + Tombol Scan Kamera
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: barcodeCtrl,
+                            decoration: InputDecoration(
+                              labelText: 'Kode Barcode (Opsional)',
+                              hintText: 'Scan kamera / tembak scanner',
+                              prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
+                              suffixIcon: isLookingUp
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                                    )
+                                  : IconButton(
+                                      icon: const Icon(Icons.search_rounded),
+                                      tooltip: 'Cari Nama dari Barcode',
+                                      onPressed: () => triggerBarcodeLookup(barcodeCtrl.text),
+                                    ),
+                            ),
+                            onSubmitted: (val) => triggerBarcodeLookup(val),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0EA5E9),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                          label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: () async {
+                            final scanned = await showCameraBarcodeScanner(context);
+                            if (scanned != null && scanned.isNotEmpty) {
+                              barcodeCtrl.text = scanned;
+                              await triggerBarcodeLookup(scanned);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    if (lookupStatus.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        lookupStatus,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: lookupStatus.startsWith('✅') ? const Color(0xFF059669) : Colors.orange,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+
                     TextField(
                       controller: nameCtrl,
                       decoration: const InputDecoration(
@@ -400,6 +484,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                 ),
                 onPressed: () async {
                   final name = nameCtrl.text.trim();
+                  final barcode = barcodeCtrl.text.trim();
                   if (name.isEmpty) return;
 
                   late Map<String, dynamic> payload;
@@ -416,6 +501,8 @@ class _ProductManagementViewState extends State<ProductManagementView> {
 
                     payload = {
                       'name': name,
+                      'barcode': barcode,
+                      'pendingReview': false,
                       'unit': retailUnit,
                       'packUnit': packUnit,
                       'packQty': qtyPerPack,
@@ -434,6 +521,8 @@ class _ProductManagementViewState extends State<ProductManagementView> {
 
                     payload = {
                       'name': name,
+                      'barcode': barcode,
+                      'pendingReview': false,
                       'unit': activeUnit,
                       'packUnit': '',
                       'packQty': 0,
@@ -454,6 +543,10 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                         .add(payload);
                   } else {
                     await doc.reference.update(payload);
+                  }
+
+                  if (barcode.isNotEmpty) {
+                    saveToGlobalCatalog(barcode, name);
                   }
                   if (c.mounted) Navigator.pop(c);
                 },
@@ -994,120 +1087,235 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                 children: [
                   Expanded(
                     child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Cari nama barang...',
-                        prefixIcon: Icon(Icons.search_rounded),
-                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Cari nama barang atau scan barcode...',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                       ),
                       onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    padding: const EdgeInsets.all(14),
+                    icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF0EA5E9)),
+                    tooltip: 'Scan Barcode Kamera',
+                    onPressed: () async {
+                      final scanned = await showCameraBarcodeScanner(context);
+                      if (scanned != null && scanned.isNotEmpty) {
+                        // Cek apakah barcode sudah ada di toko
+                        final snap = await FirebaseFirestore.instance
+                            .collection('stores')
+                            .doc(widget.ownerId)
+                            .collection('products')
+                            .where('barcode', isEqualTo: scanned)
+                            .limit(1)
+                            .get();
+                        if (snap.docs.isNotEmpty) {
+                          _searchCtrl.text = scanned;
+                          setState(() => _searchQuery = scanned.toLowerCase());
+                        } else if (mounted) {
+                          _showAddOrEditDialog(null, scanned);
+                        }
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF4F46E5),
                       foregroundColor: Colors.white,
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.add_rounded),
-                    label: const Text('Tambah Barang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    label: const Text('Tambah', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                     onPressed: () => _showAddOrEditDialog(),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Expanded(
                 child: StreamBuilder<QuerySnapshot>(
                   stream: prodRef,
                   builder: (context, snap) {
                     if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                    var docs = snap.data!.docs;
+                    final allDocs = snap.data!.docs;
+                    final pendingDocs = allDocs.where((doc) {
+                      final d = doc.data() as Map<String, dynamic>;
+                      return d['pendingReview'] == true;
+                    }).toList();
+
+                    var docs = allDocs;
                     if (_searchQuery.isNotEmpty) {
-                      docs = docs
-                          .where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchQuery))
-                          .toList();
+                      docs = docs.where((doc) {
+                        final d = doc.data() as Map<String, dynamic>;
+                        final n = (d['name'] ?? '').toString().toLowerCase();
+                        final b = (d['barcode'] ?? '').toString().toLowerCase();
+                        return n.contains(_searchQuery) || b.contains(_searchQuery);
+                      }).toList();
                     }
 
-                    if (docs.isEmpty) {
-                      return const Center(
-                        child: Text('Belum ada barang / barang tidak ditemukan.', style: TextStyle(fontSize: 15)),
-                      );
-                    }
-
-                    return SingleChildScrollView(
-                      scrollDirection: Axis.vertical,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minWidth: MediaQuery.of(context).size.width > 1000
-                                ? MediaQuery.of(context).size.width - 170
-                                : 960,
-                          ),
-                          child: DataTable(
-                            headingRowColor: WidgetStateProperty.all(
-                              isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Banner Peringatan Barang Menggantung dari Kasir
+                        if (pendingDocs.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.withOpacity(0.14),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.amber.withOpacity(0.5)),
                             ),
-                            dataRowMinHeight: 64,
-                            dataRowMaxHeight: 76,
-                            columnSpacing: 20,
-                            columns: const [
-                              DataColumn(label: Text('NAMA BARANG', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('STOK TERSEDIA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('HARGA BELI (MODAL)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('HARGA JUAL', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('MARGIN / LABA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('TERAKHIR UPDATE', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                              DataColumn(label: Text('AKSI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                            ],
-                            rows: docs.map((doc) {
-                              final d = doc.data() as Map<String, dynamic>;
-                              final stock = (d['stock'] ?? 0) as num;
-                              final price = (d['price'] ?? 0) as num;
-                              final costPrice = (d['costPrice'] ?? 0) as num;
-                              final unit = (d['unit'] ?? 'Pcs').toString();
-                              final packUnit = (d['packUnit'] ?? '').toString();
-                              final packQty = (d['packQty'] ?? 0) as num;
-                              final packBuyPrice = (d['packBuyPrice'] ?? 0) as num;
-                              final packSellPrice = (d['packSellPrice'] ?? 0) as num;
-                              final updatedAt = d['updatedAt'] as Timestamp?;
-                              final hasPack = packUnit.isNotEmpty && packQty > 1;
-                              final margin = price - costPrice;
-                              final stockText = formatStockDisplay(
-                                stock: stock,
-                                unit: unit,
-                                packUnit: packUnit,
-                                packQty: packQty,
-                              );
-                              final isLow = stock <= 5;
-
-                              return DataRow(
-                                cells: [
-                                  // 1. Nama Barang
-                                  DataCell(
-                                    Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          d['name'] ?? '',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                        ),
-                                        if (hasPack)
-                                          Text(
-                                            '1 $packUnit = ${packQty.toInt()} $unit',
-                                            style: TextStyle(fontSize: 12, color: Colors.indigo.shade300, fontWeight: FontWeight.w600),
-                                          )
-                                        else if (isFractionalUnit(unit))
-                                          Text(
-                                            'Produk Curah ($unit)',
-                                            style: const TextStyle(fontSize: 12, color: Colors.blue, fontWeight: FontWeight.w600),
-                                          ),
-                                      ],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 22),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Ada ${pendingDocs.length} Barang Menggantung dari Kasir (Modal & Stok Belum Diisi)',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD97706)),
+                                      ),
                                     ),
-                                  ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: pendingDocs.map((pDoc) {
+                                    final pd = pDoc.data() as Map<String, dynamic>;
+                                    return ActionChip(
+                                      avatar: const Icon(Icons.edit_note_rounded, size: 16, color: Color(0xFFD97706)),
+                                      label: Text('Lengkapi: ${pd['name']}'),
+                                      onPressed: () => _showAddOrEditDialog(pDoc),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: docs.isEmpty
+                              ? const Center(
+                                  child: Text('Belum ada barang / barang tidak ditemukan.', style: TextStyle(fontSize: 15)),
+                                )
+                              : SingleChildScrollView(
+                                  scrollDirection: Axis.vertical,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: MediaQuery.of(context).size.width > 1000
+                                            ? MediaQuery.of(context).size.width - 170
+                                            : 960,
+                                      ),
+                                      child: DataTable(
+                                        headingRowColor: WidgetStateProperty.all(
+                                          isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                        ),
+                                        dataRowMinHeight: 68,
+                                        dataRowMaxHeight: 80,
+                                        columnSpacing: 20,
+                                        columns: const [
+                                          DataColumn(label: Text('NAMA BARANG', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('STOK TERSEDIA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('HARGA BELI (MODAL)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('HARGA JUAL', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('MARGIN / LABA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('TERAKHIR UPDATE', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                          DataColumn(label: Text('AKSI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                        ],
+                                        rows: docs.map((doc) {
+                                          final d = doc.data() as Map<String, dynamic>;
+                                          final stock = (d['stock'] ?? 0) as num;
+                                          final price = (d['price'] ?? 0) as num;
+                                          final costPrice = (d['costPrice'] ?? 0) as num;
+                                          final unit = (d['unit'] ?? 'Pcs').toString();
+                                          final barcode = (d['barcode'] ?? '').toString();
+                                          final isPending = d['pendingReview'] == true;
+                                          final packUnit = (d['packUnit'] ?? '').toString();
+                                          final packQty = (d['packQty'] ?? 0) as num;
+                                          final packBuyPrice = (d['packBuyPrice'] ?? 0) as num;
+                                          final packSellPrice = (d['packSellPrice'] ?? 0) as num;
+                                          final updatedAt = d['updatedAt'] as Timestamp?;
+                                          final hasPack = packUnit.isNotEmpty && packQty > 1;
+                                          final margin = price - costPrice;
+                                          final stockText = formatStockDisplay(
+                                            stock: stock,
+                                            unit: unit,
+                                            packUnit: packUnit,
+                                            packQty: packQty,
+                                          );
+                                          final isLow = stock <= 5;
+
+                                          return DataRow(
+                                            cells: [
+                                              // 1. Nama Barang
+                                              DataCell(
+                                                Column(
+                                                  mainAxisAlignment: MainAxisAlignment.center,
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Text(
+                                                          d['name'] ?? '',
+                                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                                        ),
+                                                        if (isPending) ...[
+                                                          const SizedBox(width: 6),
+                                                          Container(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                            decoration: BoxDecoration(
+                                                              color: Colors.amber.withOpacity(0.2),
+                                                              borderRadius: BorderRadius.circular(6),
+                                                            ),
+                                                            child: const Text(
+                                                              'MENGGANTUNG',
+                                                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFD97706)),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ],
+                                                    ),
+                                                    if (hasPack)
+                                                      Text(
+                                                        '1 $packUnit = ${packQty.toInt()} $unit${barcode.isNotEmpty ? ' • #$barcode' : ''}',
+                                                        style: TextStyle(fontSize: 11, color: Colors.indigo.shade300, fontWeight: FontWeight.w600),
+                                                      )
+                                                    else if (isFractionalUnit(unit))
+                                                      Text(
+                                                        'Produk Curah ($unit)${barcode.isNotEmpty ? ' • #$barcode' : ''}',
+                                                        style: const TextStyle(fontSize: 11, color: Colors.blue, fontWeight: FontWeight.w600),
+                                                      )
+                                                    else if (barcode.isNotEmpty)
+                                                      Text(
+                                                        'Barcode: $barcode',
+                                                        style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
 
                                   // 2. Stok Tersedia
                                   DataCell(
@@ -1246,6 +1454,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                           ),
                         ),
                       ),
+                    ),
+                        ),
+                      ],
                     );
                   },
                 ),
