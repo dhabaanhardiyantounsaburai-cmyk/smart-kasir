@@ -901,18 +901,97 @@ class _CashierViewState extends State<CashierView> {
                 stream: prodRef,
                 builder: (context, snap) {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                  var docs = snap.data!.docs;
-                  if (_searchFilter.isNotEmpty) {
-                    docs = docs.where((doc) {
-                      final d = doc.data() as Map<String, dynamic>;
-                      final n = (d['name'] ?? '').toString().toLowerCase();
-                      final b = (d['barcode'] ?? '').toString().toLowerCase();
-                      return n.contains(_searchFilter) || b.contains(_searchFilter);
-                    }).toList();
+                  final allDocs = snap.data!.docs;
+
+                  // Tampilan awal bersih (clean POS): hanya tampilkan hasil saat user mengetik pencarian atau scan barcode
+                  if (_searchFilter.isEmpty) {
+                    return Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(22),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    const Color(0xFF0A1632).withOpacity(0.08),
+                                    const Color(0xFF06B6D4).withOpacity(0.14),
+                                  ],
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 54,
+                                color: Color(0xFF0891B2),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            const Text(
+                              'Siap Melayani Transaksi',
+                              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Ketik nama barang di kolom pencarian di atas\natau scan barcode produk untuk masuk ke keranjang.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: Colors.grey.shade500, height: 1.45),
+                            ),
+                            const SizedBox(height: 20),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF0A1632),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF22D3EE)),
+                              label: const Text('Scan Barcode Sekarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              onPressed: () async {
+                                final scanned = await showCameraBarcodeScanner(context);
+                                if (scanned != null && scanned.isNotEmpty) {
+                                  await _handleBarcodeScanned(scanned);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981).withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '${allDocs.length} produk siap dicari • Support Scanner USB / Bluetooth',
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
                   }
 
+                  final docs = allDocs.where((doc) {
+                    final d = doc.data() as Map<String, dynamic>;
+                    final n = (d['name'] ?? '').toString().toLowerCase();
+                    final b = (d['barcode'] ?? '').toString().toLowerCase();
+                    return n.contains(_searchFilter) || b.contains(_searchFilter);
+                  }).toList();
+
                   if (docs.isEmpty) {
-                    return const Center(child: Text('Barang tidak ditemukan. Tekan Enter jika ini barcode baru.'));
+                    return const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'Barang tidak ditemukan.\nTekan Enter jika ini barcode barang baru.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
                   }
 
                   return ListView.separated(
