@@ -210,7 +210,7 @@ class _SessionGateState extends State<SessionGate> {
 }
 
 // ==========================================
-// 1. HALAMAN PILIHAN LOGIN
+// 1. HALAMAN PILIHAN LOGIN (VISUAL PREMIUM)
 // ==========================================
 class LoginSelectionScreen extends StatelessWidget {
   final VoidCallback toggleTheme;
@@ -220,6 +220,176 @@ class LoginSelectionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final width = MediaQuery.of(context).size.width;
+    final isWide = width >= 820;
+
+    final heroPanel = Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          'assets/images/login_hero.jpg',
+          fit: BoxFit.cover,
+        ),
+        Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFF0A1632).withOpacity(0.18),
+                const Color(0xFF0A1632).withOpacity(0.82),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 22,
+          right: 22,
+          bottom: 22,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF06B6D4).withOpacity(0.25),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.5)),
+                ),
+                child: const Text(
+                  '⚡ POS TOKO KELONTONG MODERN',
+                  style: TextStyle(color: Color(0xFF67E8F9), fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Kelola Stok, Kasir & Laba\nLebih Cepat dan Akurat',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  height: 1.25,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Scan barcode instan • Grosir & Eceran • Buku Kas Real-Time',
+                style: TextStyle(color: Colors.white.withOpacity(0.82), fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final actionPanel = Padding(
+      padding: EdgeInsets.symmetric(horizontal: isWide ? 36 : 26, vertical: isWide ? 38 : 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Logo resmi SMART KASIR
+          Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF06B6D4).withOpacity(0.32),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'SMART KASIR',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: const Color(0xFF06B6D4).withOpacity(0.12),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text(
+              'Develop By RYU Studio',
+              style: TextStyle(
+                color: Color(0xFF0891B2),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          // Tombol Masuk sebagai Owner
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0A1632),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: const Icon(Icons.store_rounded, color: Color(0xFF22D3EE)),
+              label: const Text('Masuk sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Tombol Masuk sebagai Staff
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
+                side: BorderSide(
+                  color: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
+                  width: 1.5,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: const Icon(Icons.badge_rounded),
+              label: const Text('Masuk sebagai Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'v$kAppVersion • Web & Android POS',
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
 
     return Scaffold(
       body: Container(
@@ -228,8 +398,8 @@ class LoginSelectionScreen extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: isDark
-                ? [const Color(0xFF0F172A), const Color(0xFF1E1B4B)]
-                : [const Color(0xFFEEF2FF), const Color(0xFFF8FAFC)],
+                ? [const Color(0xFF070D1D), const Color(0xFF0F2142), const Color(0xFF0A1632)]
+                : [const Color(0xFFE0F2FE), const Color(0xFFF1F5F9), const Color(0xFFE0E7FF)],
           ),
         ),
         child: SafeArea(
@@ -246,122 +416,43 @@ class LoginSelectionScreen extends StatelessWidget {
               ),
               Center(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(20),
                   child: Container(
-                    width: 430,
-                    padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 38),
+                    width: isWide ? 880 : 420,
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF151F32) : Colors.white,
+                      color: isDark ? const Color(0xFF131D31) : Colors.white,
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                        color: isDark ? const Color(0xFF26334D) : Colors.indigo.withOpacity(0.1),
+                        color: isDark
+                            ? const Color(0xFF22D3EE).withOpacity(0.18)
+                            : Colors.indigo.withOpacity(0.1),
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.indigo.withOpacity(isDark ? 0.25 : 0.08),
-                          blurRadius: 32,
-                          offset: const Offset(0, 14),
+                          color: const Color(0xFF0A1632).withOpacity(isDark ? 0.45 : 0.12),
+                          blurRadius: 36,
+                          offset: const Offset(0, 16),
                         ),
                       ],
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+                    child: isWide
+                        ? IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 11, child: heroPanel),
+                                Expanded(flex: 9, child: Center(child: actionPanel)),
+                              ],
                             ),
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF4F46E5).withOpacity(0.35),
-                                blurRadius: 16,
-                                offset: const Offset(0, 8),
-                              ),
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(height: 210, width: double.infinity, child: heroPanel),
+                              actionPanel,
                             ],
                           ),
-                          child: const Icon(Icons.point_of_sale_rounded, size: 46, color: Colors.white),
-                        ),
-                        const SizedBox(height: 22),
-                        const Text(
-                          'Smart Kasir',
-                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.6),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Aplikasi Kasir & Kelontong Modern',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 36),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 54,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF4F46E5),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            ),
-                            icon: const Icon(Icons.store_rounded),
-                            label: const Text('Masuk sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 54,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: isDark ? Colors.indigo.shade300 : const Color(0xFF4F46E5),
-                              side: BorderSide(
-                                color: isDark ? Colors.indigo.shade400 : const Color(0xFF4F46E5),
-                                width: 1.5,
-                              ),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            ),
-                            icon: const Icon(Icons.badge_rounded),
-                            label: const Text('Masuk sebagai Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 26),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey.shade100,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'Smart Kasir • Edisi Toko Kelontong',
-                            style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -372,6 +463,7 @@ class LoginSelectionScreen extends StatelessWidget {
     );
   }
 }
+
 
 // ==========================================
 // 2. HALAMAN LOGIN OWNER

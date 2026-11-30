@@ -68,22 +68,24 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   }
 }
 
-/// Format jumlah barang: hilangkan .0 jika bilangan bulat, tampilkan desimal rapi jika pecahan (Kg/Liter)
+/// Format jumlah barang: pakai titik ribuan untuk bilangan bulat (contoh: 10.050), dan desimal rapi untuk pecahan (Kg/Liter)
 String formatQty(num value) {
   if (value == value.roundToDouble()) {
-    return value.toInt().toString();
+    final isNeg = value < 0;
+    return '${isNeg ? '-' : ''}${formatRibuan(value.abs())}';
   }
-  String s = value.toStringAsFixed(2);
-  while (s.endsWith('0')) {
-    s = s.substring(0, s.length - 1);
+  final isNeg = value < 0;
+  final absVal = value.abs();
+  final intPart = absVal.floor();
+  String fracPart = (absVal - intPart).toStringAsFixed(2).substring(1); // ".50"
+  while (fracPart.endsWith('0')) {
+    fracPart = fracPart.substring(0, fracPart.length - 1);
   }
-  if (s.endsWith('.')) {
-    s = s.substring(0, s.length - 1);
-  }
-  return s;
+  if (fracPart == '.') fracPart = '';
+  return '${isNeg ? '-' : ''}${formatRibuan(intPart)}$fracPart';
 }
 
-/// Format tampilan stok secara cerdas (contoh: "8 Pak 2 Pcs", "10 Pak", "50 Kg")
+/// Format tampilan stok secara cerdas (contoh: "8 Pak 2 Pcs", "1.050 Pak", "10.050 Pcs", "50 Kg")
 String formatStockDisplay({
   required num stock,
   required String unit,
@@ -92,16 +94,16 @@ String formatStockDisplay({
 }) {
   if (packUnit.isNotEmpty && packQty > 1 && !isFractionalUnit(unit)) {
     final totalInt = stock.round();
-    if (totalInt <= 0) return '0 $unit';
+    if (totalInt <= 0) return '${formatQty(totalInt)} $unit';
     final pQty = packQty.toInt();
     final packs = totalInt ~/ pQty;
     final rem = totalInt % pQty;
     if (packs > 0 && rem > 0) {
-      return '$packs $packUnit $rem $unit';
+      return '${formatRibuan(packs)} $packUnit ${formatRibuan(rem)} $unit';
     } else if (packs > 0) {
-      return '$packs $packUnit';
+      return '${formatRibuan(packs)} $packUnit';
     } else {
-      return '$rem $unit';
+      return '${formatRibuan(rem)} $unit';
     }
   }
   return '${formatQty(stock)} $unit';

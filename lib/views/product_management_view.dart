@@ -463,10 +463,13 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: stockCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: mode == _ProductMode.bulk
+                            ? const TextInputType.numberWithOptions(decimal: true)
+                            : TextInputType.number,
+                        inputFormatters: mode == _ProductMode.bulk ? null : rupiahFormatter,
                         decoration: InputDecoration(
                           labelText: 'Stok Tersedia (${mode == _ProductMode.bulk ? bulkUnit : retailUnit})',
-                          hintText: mode == _ProductMode.bulk ? 'Contoh: 50 atau 12.5' : 'Contoh: 20',
+                          hintText: mode == _ProductMode.bulk ? 'Contoh: 50 atau 12.5' : 'Contoh: 1.000',
                         ),
                       ),
                     ],
@@ -495,8 +498,8 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     final sellPerPack = parseRupiahInput(packSellCtrl.text);
                     final sellPerUnit = parseRupiahInput(sellPriceCtrl.text);
                     final costPerUnit = qtyPerPack > 0 ? (buyPerPack / qtyPerPack) : 0.0;
-                    final packs = int.tryParse(stockPackCtrl.text.trim()) ?? 0;
-                    final remPcs = int.tryParse(stockRemPcsCtrl.text.trim()) ?? 0;
+                    final packs = parseRupiahInput(stockPackCtrl.text).toInt();
+                    final remPcs = parseRupiahInput(stockRemPcsCtrl.text).toInt();
                     final totalBaseStock = (packs * qtyPerPack) + remPcs;
 
                     payload = {
@@ -517,7 +520,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     final activeUnit = mode == _ProductMode.bulk ? bulkUnit : retailUnit;
                     final costPrice = parseRupiahInput(costPriceCtrl.text);
                     final price = parseRupiahInput(sellPriceCtrl.text);
-                    final stock = double.tryParse(stockCtrl.text.replaceAll(',', '.').trim()) ?? 0;
+                    final stock = mode == _ProductMode.bulk
+                        ? (double.tryParse(stockCtrl.text.replaceAll(',', '.').trim()) ?? 0)
+                        : parseRupiahInput(stockCtrl.text);
 
                     payload = {
                       'name': name,
@@ -588,8 +593,10 @@ class _ProductManagementViewState extends State<ProductManagementView> {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final addPacks = hasPack ? (int.tryParse(addPackCtrl.text.trim()) ?? 0) : 0;
-          final addUnits = double.tryParse(addUnitCtrl.text.replaceAll(',', '.').trim()) ?? 0;
+          final addPacks = hasPack ? parseRupiahInput(addPackCtrl.text).toInt() : 0;
+          final addUnits = isCurah
+              ? (double.tryParse(addUnitCtrl.text.replaceAll(',', '.').trim()) ?? 0)
+              : parseRupiahInput(addUnitCtrl.text);
           final addedBase = hasPack ? (addPacks * packQty + addUnits) : addUnits;
           final newTotalStock = currentStock + addedBase;
 
@@ -656,6 +663,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                             child: TextField(
                               controller: addPackCtrl,
                               keyboardType: TextInputType.number,
+                              inputFormatters: rupiahFormatter,
                               decoration: InputDecoration(
                                 labelText: 'Tambah $packUnit',
                                 hintText: 'Contoh: 5',
@@ -668,6 +676,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                             child: TextField(
                               controller: addUnitCtrl,
                               keyboardType: TextInputType.number,
+                              inputFormatters: rupiahFormatter,
                               decoration: InputDecoration(
                                 labelText: '+ Tambah $unit',
                                 hintText: '0',
@@ -680,10 +689,13 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     else
                       TextField(
                         controller: addUnitCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: isCurah
+                            ? const TextInputType.numberWithOptions(decimal: true)
+                            : TextInputType.number,
+                        inputFormatters: isCurah ? null : rupiahFormatter,
                         decoration: InputDecoration(
                           labelText: 'Tambah Stok ($unit)',
-                          hintText: isCurah ? 'Contoh: 10 atau 25.5' : 'Contoh: 12',
+                          hintText: isCurah ? 'Contoh: 10 atau 25.5' : 'Contoh: 1.000',
                         ),
                         onChanged: (_) => setDialogState(() {}),
                       ),
@@ -1308,10 +1320,10 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                                                         'Produk Curah ($unit)${barcode.isNotEmpty ? ' • #$barcode' : ''}',
                                                         style: const TextStyle(fontSize: 11, color: Colors.blue, fontWeight: FontWeight.w600),
                                                       )
-                                                    else if (barcode.isNotEmpty)
+                                                    else
                                                       Text(
-                                                        'Barcode: $barcode',
-                                                        style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                                                        'Satuan: $unit${barcode.isNotEmpty ? ' • #$barcode' : ''}',
+                                                        style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w500),
                                                       ),
                                                   ],
                                                 ),
