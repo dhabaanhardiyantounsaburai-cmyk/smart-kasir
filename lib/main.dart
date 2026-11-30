@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -70,8 +71,96 @@ class _SmartKasirAppState extends State<SmartKasirApp> {
         ),
         useMaterial3: true,
       ),
-      home: LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: _isDarkMode),
+      home: SessionGate(toggleTheme: toggleTheme, isDarkMode: _isDarkMode),
     );
+  }
+}
+
+// Wrapper untuk menjaga sesi tetap aktif saat browser di-refresh
+class SessionGate extends StatefulWidget {
+  final VoidCallback toggleTheme;
+  final bool isDarkMode;
+  const SessionGate({Key? key, required this.toggleTheme, required this.isDarkMode}) : super(key: key);
+
+  @override
+  State<SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<SessionGate> {
+  bool _checking = true;
+  Widget? _targetScreen;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkActiveSession();
+  }
+
+  Future<void> _checkActiveSession() async {
+    // 1. Cek sesi Owner (Firebase Auth)
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser != null) {
+      if (mounted) {
+        setState(() {
+          _targetScreen = SuperUserDashboard(
+            ownerId: currentUser.uid,
+            toggleTheme: widget.toggleTheme,
+            isDarkMode: widget.isDarkMode,
+          );
+          _checking = false;
+        });
+      }
+      return;
+    }
+
+    // 2. Cek sesi Staff (SharedPreferences)
+    final prefs = await SharedPreferences.getInstance();
+    final staffRole = prefs.getString('staff_role');
+    final ownerId = prefs.getString('staff_owner_id');
+    final storeName = prefs.getString('staff_store_name');
+    final staffName = prefs.getString('staff_name');
+
+    if (staffRole != null && ownerId != null && storeName != null && staffName != null) {
+      if (staffRole.toLowerCase() == 'admin') {
+        _targetScreen = AdminSingleMenuScreen(
+          ownerId: ownerId,
+          storeName: storeName,
+          staffName: staffName,
+          toggleTheme: widget.toggleTheme,
+          isDarkMode: widget.isDarkMode,
+        );
+      } else {
+        _targetScreen = KasirSingleMenuScreen(
+          ownerId: ownerId,
+          storeName: storeName,
+          staffName: staffName,
+          toggleTheme: widget.toggleTheme,
+          isDarkMode: widget.isDarkMode,
+        );
+      }
+      if (mounted) {
+        setState(() => _checking = false);
+      }
+      return;
+    }
+
+    // 3. Jika tidak ada sesi
+    if (mounted) {
+      setState(() {
+        _targetScreen = LoginSelectionScreen(toggleTheme: widget.toggleTheme, isDarkMode: widget.isDarkMode);
+        _checking = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return _targetScreen ?? LoginSelectionScreen(toggleTheme: widget.toggleTheme, isDarkMode: widget.isDarkMode);
   }
 }
 
@@ -419,6 +508,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final staffData = matchedStaffDoc.data() as Map<String, dynamic>;
       final role = (staffData['role'] ?? 'kasir').toString();
       final staffName = (staffData['name'] ?? username).toString();
+
+      // Simpan sesi staff ke SharedPreferences
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('staff_role', role);
+      await prefs.setString('staff_owner_id', ownerId);
+      await prefs.setString('staff_store_name', realStoreName);
+      await prefs.setString('staff_name', staffName);
 
       if (!mounted) return;
 
@@ -1530,12 +1626,16 @@ class AdminSingleMenuScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
             tooltip: 'Logout',
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                (route) => false,
-              );
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.clear();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
+                  (route) => false,
+                );
+              }
             },
           ),
           const SizedBox(width: 8),
@@ -1578,12 +1678,16 @@ class KasirSingleMenuScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
             tooltip: 'Logout',
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                (route) => false,
-              );
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.clear();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
+                  (route) => false,
+                );
+              }
             },
           ),
           const SizedBox(width: 8),
