@@ -466,6 +466,512 @@ class _ProductManagementViewState extends State<ProductManagementView> {
     );
   }
 
+  /// Dialog Tambah Stok (Restok / Kulakan) + pilihan harga sama atau berubah
+  void _showRestockDialog(DocumentSnapshot doc) {
+    final d = doc.data() as Map<String, dynamic>;
+    final name = (d['name'] ?? '').toString();
+    final unit = (d['unit'] ?? 'Pcs').toString();
+    final packUnit = (d['packUnit'] ?? '').toString();
+    final packQty = ((d['packQty'] ?? 0) as num).toInt();
+    final hasPack = packUnit.isNotEmpty && packQty > 1;
+    final currentStock = (d['stock'] ?? 0).toDouble();
+    final curCost = (d['costPrice'] ?? 0).toDouble();
+    final curSell = (d['price'] ?? 0).toDouble();
+    final curPackBuy = (d['packBuyPrice'] ?? 0).toDouble();
+    final curPackSell = (d['packSellPrice'] ?? 0).toDouble();
+    final isCurah = isFractionalUnit(unit);
+
+    final addPackCtrl = TextEditingController(text: hasPack ? '1' : '');
+    final addUnitCtrl = TextEditingController(text: hasPack ? '0' : '1');
+
+    bool priceChanged = false;
+    final packBuyCtrl = TextEditingController(text: curPackBuy > 0 ? formatRibuan(curPackBuy) : '');
+    final packSellCtrl = TextEditingController(text: curPackSell > 0 ? formatRibuan(curPackSell) : '');
+    final costCtrl = TextEditingController(text: curCost > 0 ? formatRibuan(curCost) : '');
+    final sellCtrl = TextEditingController(text: curSell > 0 ? formatRibuan(curSell) : '');
+    final rupiahFormatter = [ThousandsSeparatorInputFormatter()];
+
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final addPacks = hasPack ? (int.tryParse(addPackCtrl.text.trim()) ?? 0) : 0;
+          final addUnits = double.tryParse(addUnitCtrl.text.replaceAll(',', '.').trim()) ?? 0;
+          final addedBase = hasPack ? (addPacks * packQty + addUnits) : addUnits;
+          final newTotalStock = currentStock + addedBase;
+
+          final newPackBuy = parseRupiahInput(packBuyCtrl.text);
+          final newPackSell = parseRupiahInput(packSellCtrl.text);
+          final newSell = parseRupiahInput(sellCtrl.text);
+          final newCost = hasPack
+              ? (packQty > 0 ? newPackBuy / packQty : 0.0)
+              : parseRupiahInput(costCtrl.text);
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                const Icon(Icons.add_box_rounded, color: Color(0xFF10B981)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tambah Stok • $name',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 450,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.indigo.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Stok Saat Ini:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          Text(
+                            formatStockDisplay(
+                              stock: currentStock,
+                              unit: unit,
+                              packUnit: packUnit,
+                              packQty: packQty,
+                            ),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    const Text('Jumlah Tambahan Stok (Kulakan):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    if (hasPack)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: addPackCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                labelText: 'Tambah $packUnit',
+                                hintText: 'Contoh: 5',
+                              ),
+                              onChanged: (_) => setDialogState(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: addUnitCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                labelText: '+ Tambah $unit',
+                                hintText: '0',
+                              ),
+                              onChanged: (_) => setDialogState(() {}),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      TextField(
+                        controller: addUnitCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'Tambah Stok ($unit)',
+                          hintText: isCurah ? 'Contoh: 10 atau 25.5' : 'Contoh: 12',
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Stok Baru Menjadi:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF059669))),
+                          Text(
+                            formatStockDisplay(
+                              stock: newTotalStock,
+                              unit: unit,
+                              packUnit: packUnit,
+                              packQty: packQty,
+                            ),
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 18),
+                    const Text('Apakah Harga Berubah?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Harga Sama')),
+                            selected: !priceChanged,
+                            onSelected: (_) => setDialogState(() => priceChanged = false),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Ada Perubahan Harga')),
+                            selected: priceChanged,
+                            onSelected: (_) => setDialogState(() => priceChanged = true),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    if (priceChanged) ...[
+                      const SizedBox(height: 14),
+                      if (hasPack) ...[
+                        TextField(
+                          controller: packBuyCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: rupiahFormatter,
+                          decoration: InputDecoration(
+                            labelText: 'Harga Beli Baru / $packUnit',
+                            prefixText: 'Rp ',
+                          ),
+                          onChanged: (_) => setDialogState(() {}),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: sellCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: rupiahFormatter,
+                                decoration: InputDecoration(
+                                  labelText: 'Jual Ecer / $unit',
+                                  prefixText: 'Rp ',
+                                ),
+                                onChanged: (_) => setDialogState(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: packSellCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: rupiahFormatter,
+                                decoration: InputDecoration(
+                                  labelText: 'Jual / $packUnit',
+                                  prefixText: 'Rp ',
+                                ),
+                                onChanged: (_) => setDialogState(() {}),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Modal ecer baru: ${formatRupiah(newCost)}/$unit • Laba ecer: ${formatRupiah(newSell - newCost)}/$unit',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                        ),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: costCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: rupiahFormatter,
+                                decoration: InputDecoration(
+                                  labelText: 'Harga Beli Baru / $unit',
+                                  prefixText: 'Rp ',
+                                ),
+                                onChanged: (_) => setDialogState(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: sellCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: rupiahFormatter,
+                                decoration: InputDecoration(
+                                  labelText: 'Harga Jual Baru / $unit',
+                                  prefixText: 'Rp ',
+                                ),
+                                onChanged: (_) => setDialogState(() {}),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Laba baru: ${formatRupiah(newSell - newCost)} / $unit',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: const Text('Simpan Restok'),
+                onPressed: addedBase > 0
+                    ? () async {
+                        final updateData = <String, dynamic>{
+                          'stock': newTotalStock,
+                          'updatedAt': FieldValue.serverTimestamp(),
+                        };
+
+                        if (priceChanged) {
+                          if (hasPack) {
+                            updateData['packBuyPrice'] = newPackBuy;
+                            updateData['packSellPrice'] = newPackSell;
+                            updateData['costPrice'] = newCost;
+                            updateData['price'] = newSell;
+                          } else {
+                            updateData['costPrice'] = newCost;
+                            updateData['price'] = newSell;
+                          }
+                        }
+
+                        await doc.reference.update(updateData);
+                        if (c.mounted) Navigator.pop(c);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Stok $name berhasil ditambah!'),
+                              backgroundColor: const Color(0xFF10B981),
+                            ),
+                          );
+                        }
+                      }
+                    : null,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Dialog Ubah Harga Cepat (tanpa mengubah stok)
+  void _showChangePriceDialog(DocumentSnapshot doc) {
+    final d = doc.data() as Map<String, dynamic>;
+    final name = (d['name'] ?? '').toString();
+    final unit = (d['unit'] ?? 'Pcs').toString();
+    final packUnit = (d['packUnit'] ?? '').toString();
+    final packQty = ((d['packQty'] ?? 0) as num).toInt();
+    final hasPack = packUnit.isNotEmpty && packQty > 1;
+
+    final packBuyCtrl = TextEditingController(
+      text: (d['packBuyPrice'] ?? 0) > 0 ? formatRibuan(d['packBuyPrice'] as num) : '',
+    );
+    final packSellCtrl = TextEditingController(
+      text: (d['packSellPrice'] ?? 0) > 0 ? formatRibuan(d['packSellPrice'] as num) : '',
+    );
+    final costCtrl = TextEditingController(
+      text: (d['costPrice'] ?? 0) > 0 ? formatRibuan(d['costPrice'] as num) : '',
+    );
+    final sellCtrl = TextEditingController(
+      text: (d['price'] ?? 0) > 0 ? formatRibuan(d['price'] as num) : '',
+    );
+    final rupiahFormatter = [ThousandsSeparatorInputFormatter()];
+
+    showDialog(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final pBuy = parseRupiahInput(packBuyCtrl.text);
+          final pSell = parseRupiahInput(packSellCtrl.text);
+          final sell = parseRupiahInput(sellCtrl.text);
+          final cost = hasPack ? (packQty > 0 ? pBuy / packQty : 0.0) : parseRupiahInput(costCtrl.text);
+          final margin = sell - cost;
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                const Icon(Icons.sell_rounded, color: Color(0xFFF59E0B)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Ubah Harga • $name',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (hasPack) ...[
+                    TextField(
+                      controller: packBuyCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: rupiahFormatter,
+                      decoration: InputDecoration(
+                        labelText: 'Harga Beli / $packUnit (Isi $packQty $unit)',
+                        prefixText: 'Rp ',
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: sellCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: rupiahFormatter,
+                            decoration: InputDecoration(
+                              labelText: 'Harga Jual Ecer / $unit',
+                              prefixText: 'Rp ',
+                            ),
+                            onChanged: (_) => setDialogState(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: packSellCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: rupiahFormatter,
+                            decoration: InputDecoration(
+                              labelText: 'Harga Jual / $packUnit',
+                              prefixText: 'Rp ',
+                            ),
+                            onChanged: (_) => setDialogState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Modal Ecer: ${formatRupiah(cost)}/$unit • Laba Ecer: ${formatRupiah(margin)}/$unit${pSell > 0 ? '\nLaba Grosir: ${formatRupiah(pSell - pBuy)}/$packUnit' : ''}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: costCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: rupiahFormatter,
+                      decoration: InputDecoration(
+                        labelText: 'Harga Beli (Modal) / $unit',
+                        prefixText: 'Rp ',
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: sellCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: rupiahFormatter,
+                      decoration: InputDecoration(
+                        labelText: 'Harga Jual / $unit',
+                        prefixText: 'Rp ',
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: margin >= 0
+                            ? const Color(0xFF10B981).withOpacity(0.1)
+                            : Colors.red.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Margin / Laba: ${formatRupiah(margin)} / $unit',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: margin >= 0 ? const Color(0xFF059669) : Colors.red,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF59E0B),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () async {
+                  final updateData = <String, dynamic>{
+                    'costPrice': cost,
+                    'price': sell,
+                    'updatedAt': FieldValue.serverTimestamp(),
+                  };
+                  if (hasPack) {
+                    updateData['packBuyPrice'] = pBuy;
+                    updateData['packSellPrice'] = pSell;
+                  }
+                  await doc.reference.update(updateData);
+                  if (c.mounted) Navigator.pop(c);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Harga $name berhasil diperbarui!'),
+                        backgroundColor: const Color(0xFF10B981),
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Simpan Harga', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -536,23 +1042,24 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                         scrollDirection: Axis.horizontal,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            minWidth: MediaQuery.of(context).size.width > 900
+                            minWidth: MediaQuery.of(context).size.width > 1000
                                 ? MediaQuery.of(context).size.width - 170
-                                : 760,
+                                : 960,
                           ),
                           child: DataTable(
                             headingRowColor: WidgetStateProperty.all(
                               isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
                             ),
-                            dataRowMinHeight: 62,
-                            dataRowMaxHeight: 74,
-                            columnSpacing: 22,
+                            dataRowMinHeight: 64,
+                            dataRowMaxHeight: 76,
+                            columnSpacing: 20,
                             columns: const [
                               DataColumn(label: Text('NAMA BARANG', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                               DataColumn(label: Text('STOK TERSEDIA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                               DataColumn(label: Text('HARGA BELI (MODAL)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                               DataColumn(label: Text('HARGA JUAL', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                               DataColumn(label: Text('MARGIN / LABA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                              DataColumn(label: Text('TERAKHIR UPDATE', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                               DataColumn(label: Text('AKSI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                             ],
                             rows: docs.map((doc) {
@@ -565,6 +1072,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                               final packQty = (d['packQty'] ?? 0) as num;
                               final packBuyPrice = (d['packBuyPrice'] ?? 0) as num;
                               final packSellPrice = (d['packSellPrice'] ?? 0) as num;
+                              final updatedAt = d['updatedAt'] as Timestamp?;
                               final hasPack = packUnit.isNotEmpty && packQty > 1;
                               final margin = price - costPrice;
                               final stockText = formatStockDisplay(
@@ -601,7 +1109,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                                     ),
                                   ),
 
-                                  // 2. Stok Tersedia (Besar & Jelas)
+                                  // 2. Stok Tersedia
                                   DataCell(
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -672,17 +1180,58 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                                     ),
                                   ),
 
-                                  // 6. Aksi
+                                  // 6. Terakhir Update
+                                  DataCell(
+                                    updatedAt != null
+                                        ? Column(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                formatTanggalPendek(updatedAt.toDate()),
+                                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                              ),
+                                              Text(
+                                                formatJam(updatedAt.toDate()),
+                                                style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                                              ),
+                                            ],
+                                          )
+                                        : Text('-', style: TextStyle(color: Colors.grey.shade500)),
+                                  ),
+
+                                  // 7. Aksi (+ Stok, Ubah Harga, Edit, Hapus)
                                   DataCell(
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        IconButton.filledTonal(
-                                          icon: const Icon(Icons.edit_rounded, size: 18, color: Color(0xFF4F46E5)),
-                                          tooltip: 'Edit Barang',
-                                          onPressed: () => _showAddOrEditDialog(doc),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF10B981),
+                                            foregroundColor: Colors.white,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                            minimumSize: Size.zero,
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                          icon: const Icon(Icons.add_rounded, size: 16),
+                                          label: const Text('Stok', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                          onPressed: () => _showRestockDialog(doc),
                                         ),
                                         const SizedBox(width: 6),
+                                        IconButton.filledTonal(
+                                          icon: const Icon(Icons.sell_rounded, size: 18, color: Color(0xFFF59E0B)),
+                                          tooltip: 'Ubah Harga',
+                                          onPressed: () => _showChangePriceDialog(doc),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        IconButton.filledTonal(
+                                          icon: const Icon(Icons.edit_rounded, size: 18, color: Color(0xFF4F46E5)),
+                                          tooltip: 'Edit Lengkap',
+                                          onPressed: () => _showAddOrEditDialog(doc),
+                                        ),
+                                        const SizedBox(width: 4),
                                         IconButton.filledTonal(
                                           icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
                                           tooltip: 'Hapus Barang',
@@ -708,3 +1257,4 @@ class _ProductManagementViewState extends State<ProductManagementView> {
     );
   }
 }
+
