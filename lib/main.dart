@@ -13,6 +13,48 @@ void main() async {
   runApp(const SmartKasirApp());
 }
 
+// ==========================================
+// HELPER FORMAT RUPIAH & TANGGAL
+// ==========================================
+String formatRupiah(num value) {
+  final intVal = value.round();
+  final isNegative = intVal < 0;
+  final str = intVal.abs().toString();
+  final buffer = StringBuffer();
+  for (int i = 0; i < str.length; i++) {
+    if (i > 0 && (str.length - i) % 3 == 0) {
+      buffer.write('.');
+    }
+    buffer.write(str[i]);
+  }
+  return '${isNegative ? '-' : ''}Rp ${buffer.toString()}';
+}
+
+String formatTanggalSekarang() {
+  final now = DateTime.now();
+  const hari = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+  const bulan = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+  ];
+  return '${hari[now.weekday - 1]}, ${now.day} ${bulan[now.month - 1]} ${now.year}';
+}
+
+String formatWaktu(Timestamp? ts) {
+  if (ts == null) return '-';
+  final d = ts.toDate();
+  final hh = d.hour.toString().padLeft(2, '0');
+  final mm = d.minute.toString().padLeft(2, '0');
+  return '${d.day}/${d.month} $hh:$mm';
+}
+
+bool isSameDay(DateTime a, DateTime b) {
+  return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
+// ==========================================
+// ROOT APP
+// ==========================================
 class SmartKasirApp extends StatefulWidget {
   const SmartKasirApp({Key? key}) : super(key: key);
 
@@ -35,39 +77,71 @@ class _SmartKasirAppState extends State<SmartKasirApp> {
       themeMode: _isDarkMode ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
         brightness: Brightness.light,
-        colorSchemeSeed: Colors.indigo,
-        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF4F46E5),
+          brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF1F5F9),
         cardTheme: CardThemeData(
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             side: BorderSide(color: Colors.grey.shade200),
           ),
           color: Colors.white,
         ),
         appBarTheme: const AppBarTheme(
           elevation: 0,
+          scrolledUnderElevation: 0.5,
           backgroundColor: Colors.white,
-          foregroundColor: Color(0xFF1E293B),
+          foregroundColor: Color(0xFF0F172A),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFFF8FAFC),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
         ),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         brightness: Brightness.dark,
-        colorSchemeSeed: Colors.indigo,
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF6366F1),
+          brightness: Brightness.dark,
+        ),
+        scaffoldBackgroundColor: const Color(0xFF0B1120),
         cardTheme: CardThemeData(
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: Colors.grey.shade800),
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF1E293B)),
           ),
-          color: const Color(0xFF1E293B),
+          color: const Color(0xFF151F32),
         ),
         appBarTheme: const AppBarTheme(
           elevation: 0,
-          backgroundColor: Color(0xFF1E293B),
+          scrolledUnderElevation: 0.5,
+          backgroundColor: Color(0xFF151F32),
           foregroundColor: Colors.white,
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF0F172A),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF334155)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFF334155)),
+          ),
         ),
         useMaterial3: true,
       ),
@@ -76,7 +150,9 @@ class _SmartKasirAppState extends State<SmartKasirApp> {
   }
 }
 
-// Wrapper untuk menjaga sesi tetap aktif saat browser di-refresh
+// ==========================================
+// SESSION GATE (ANTI-LOGOUT SAAT REFRESH)
+// ==========================================
 class SessionGate extends StatefulWidget {
   final VoidCallback toggleTheme;
   final bool isDarkMode;
@@ -102,7 +178,7 @@ class _SessionGateState extends State<SessionGate> {
     if (currentUser != null) {
       if (mounted) {
         setState(() {
-          _targetScreen = SuperUserDashboard(
+          _targetScreen = OwnerDashboardShell(
             ownerId: currentUser.uid,
             toggleTheme: widget.toggleTheme,
             isDarkMode: widget.isDarkMode,
@@ -144,10 +220,13 @@ class _SessionGateState extends State<SessionGate> {
       return;
     }
 
-    // 3. Jika tidak ada sesi
+    // 3. Jika belum login
     if (mounted) {
       setState(() {
-        _targetScreen = LoginSelectionScreen(toggleTheme: widget.toggleTheme, isDarkMode: widget.isDarkMode);
+        _targetScreen = LoginSelectionScreen(
+          toggleTheme: widget.toggleTheme,
+          isDarkMode: widget.isDarkMode,
+        );
         _checking = false;
       });
     }
@@ -160,12 +239,16 @@ class _SessionGateState extends State<SessionGate> {
         body: Center(child: CircularProgressIndicator()),
       );
     }
-    return _targetScreen ?? LoginSelectionScreen(toggleTheme: widget.toggleTheme, isDarkMode: widget.isDarkMode);
+    return _targetScreen ??
+        LoginSelectionScreen(
+          toggleTheme: widget.toggleTheme,
+          isDarkMode: widget.isDarkMode,
+        );
   }
 }
 
 // ==========================================
-// 1. HALAMAN PILIHAN LOGIN (MODERN UI)
+// 1. HALAMAN PILIHAN LOGIN (MODERN GRADIENT)
 // ==========================================
 class LoginSelectionScreen extends StatelessWidget {
   final VoidCallback toggleTheme;
@@ -177,106 +260,154 @@ class LoginSelectionScreen extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-            tooltip: 'Ganti Tema',
-            onPressed: toggleTheme,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? [const Color(0xFF0F172A), const Color(0xFF1E1B4B)]
+                : [const Color(0xFFEEF2FF), const Color(0xFFF8FAFC)],
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Container(
-            width: 440,
-            padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 40),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
-                  blurRadius: 25,
-                  offset: const Offset(0, 10),
-                )
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.indigo.withOpacity(0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.point_of_sale_rounded, size: 52, color: Colors.indigo),
+        ),
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned(
+                top: 12,
+                right: 16,
+                child: IconButton.filledTonal(
+                  icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                  tooltip: 'Ganti Tema',
+                  onPressed: toggleTheme,
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Smart Kasir POS',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, letterSpacing: -0.5),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Sistem Kasir & Manajemen Toko Modern',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 14),
-                ),
-                const SizedBox(height: 36),
-                
-                // Tombol Login Owner
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.indigo,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Container(
+                    width: 430,
+                    padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 38),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF151F32) : Colors.white,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: isDark ? const Color(0xFF26334D) : Colors.indigo.withOpacity(0.1),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.indigo.withOpacity(isDark ? 0.25 : 0.08),
+                          blurRadius: 32,
+                          offset: const Offset(0, 14),
+                        ),
+                      ],
                     ),
-                    icon: const Icon(Icons.admin_panel_settings_rounded),
-                    label: const Text('Login sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF4F46E5).withOpacity(0.35),
+                                blurRadius: 16,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(Icons.point_of_sale_rounded, size: 46, color: Colors.white),
+                        ),
+                        const SizedBox(height: 22),
+                        const Text(
+                          'Smart Kasir',
+                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.6),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Aplikasi Kasir & Kelontong Modern',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 36),
 
-                // Tombol Login Staff
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isDark ? Colors.indigo.shade300 : Colors.indigo,
-                      side: BorderSide(color: isDark ? Colors.indigo.shade400 : Colors.indigo, width: 1.5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        // Tombol Login Owner
+                        SizedBox(
+                          width: double.infinity,
+                          height: 54,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF4F46E5),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
+                            icon: const Icon(Icons.store_rounded),
+                            label: const Text('Masuk sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Tombol Login Staff
+                        SizedBox(
+                          width: double.infinity,
+                          height: 54,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark ? Colors.indigo.shade300 : const Color(0xFF4F46E5),
+                              side: BorderSide(
+                                color: isDark ? Colors.indigo.shade400 : const Color(0xFF4F46E5),
+                                width: 1.5,
+                              ),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
+                            icon: const Icon(Icons.badge_rounded),
+                            label: const Text('Masuk sebagai Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 26),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Smart Kasir • Edisi Toko Kelontong',
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ),
-                    icon: const Icon(Icons.badge_rounded),
-                    label: const Text('Login sebagai Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                      );
-                    },
                   ),
                 ),
-                const SizedBox(height: 28),
-                Text('v2.0 Modern POS UI', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -284,9 +415,8 @@ class LoginSelectionScreen extends StatelessWidget {
   }
 }
 
-
 // ==========================================
-// 2. HALAMAN LOGIN OWNER (MODERN)
+// 2. HALAMAN LOGIN OWNER
 // ==========================================
 class OwnerLoginScreen extends StatefulWidget {
   final VoidCallback toggleTheme;
@@ -324,7 +454,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(
-              builder: (_) => SuperUserDashboard(
+              builder: (_) => OwnerDashboardShell(
                 ownerId: user.uid,
                 toggleTheme: widget.toggleTheme,
                 isDarkMode: widget.isDarkMode,
@@ -356,9 +486,9 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
             width: 400,
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              color: isDark ? const Color(0xFF151F32) : Colors.white,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+              border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -366,33 +496,34 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.1),
+                    color: Colors.indigo.withOpacity(0.12),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.shield_rounded, size: 48, color: Colors.red),
+                  child: const Icon(Icons.verified_user_rounded, size: 46, color: Color(0xFF4F46E5)),
                 ),
-                const SizedBox(height: 16),
-                const Text('Portal Pemilik Toko', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 18),
+                const Text('Portal Owner Toko', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(
-                  'Masuk dengan Akun Google untuk mengelola seluruh sistem kasir dan toko Anda.',
+                  'Masuk dengan Akun Google untuk mengelola dashboard, stok barang, staff, dan kasir toko Anda.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 13),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 30),
                 _isLoading
                     ? const CircularProgressIndicator()
                     : SizedBox(
                         width: double.infinity,
-                        height: 50,
+                        height: 52,
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red.shade600,
+                            backgroundColor: const Color(0xFFDC2626),
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
-                          icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
-                          label: const Text('Sign in with Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                          icon: const Icon(Icons.g_mobiledata_rounded, size: 30),
+                          label: const Text('Lanjutkan dengan Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                           onPressed: _loginWithGoogle,
                         ),
                       ),
@@ -406,7 +537,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
 }
 
 // ==========================================
-// 3. HALAMAN LOGIN STAFF (MODERN + DIAGNOSTIK)
+// 3. HALAMAN LOGIN STAFF (3 KOLOM)
 // ==========================================
 class StaffLoginScreen extends StatefulWidget {
   final VoidCallback toggleTheme;
@@ -435,7 +566,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     });
 
     if (storeName.isEmpty || username.isEmpty || password.isEmpty) {
-      setState(() => _debugLog += 'Gagal: Kolom input belum lengkap!\n');
+      setState(() => _debugLog += 'Gagal: Semua kolom wajib diisi!\n');
       return;
     }
 
@@ -443,7 +574,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 
     try {
       final storesSnap = await FirebaseFirestore.instance.collection('stores').get();
-      
+
       DocumentSnapshot? matchedStore;
       List<String> availableStoreNames = [];
 
@@ -509,7 +640,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final role = (staffData['role'] ?? 'kasir').toString();
       final staffName = (staffData['name'] ?? username).toString();
 
-      // Simpan sesi staff ke SharedPreferences
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('staff_role', role);
       await prefs.setString('staff_owner_id', ownerId);
@@ -572,9 +702,9 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
             width: 440,
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
+              color: isDark ? const Color(0xFF151F32) : Colors.white,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+              border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -582,31 +712,29 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.indigo.withOpacity(0.1),
+                    color: Colors.indigo.withOpacity(0.12),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.people_alt_rounded, size: 48, color: Colors.indigo),
+                  child: const Icon(Icons.badge_rounded, size: 46, color: Color(0xFF4F46E5)),
                 ),
                 const SizedBox(height: 16),
                 const Text('Portal Karyawan', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                Text('Masuk sesuai role tugas Anda (Admin / Kasir)', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+                Text('Masuk menggunakan Nama Toko, Username & Password', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
                 const SizedBox(height: 28),
                 TextField(
                   controller: _storeNameCtrl,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Nama Toko',
-                    prefixIcon: const Icon(Icons.storefront_rounded),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    prefixIcon: Icon(Icons.storefront_rounded),
                   ),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _userCtrl,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Username',
-                    prefixIcon: const Icon(Icons.person_rounded),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    prefixIcon: Icon(Icons.person_rounded),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -620,7 +748,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                       icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
                       onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                     ),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 26),
@@ -628,12 +755,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                     ? const CircularProgressIndicator()
                     : SizedBox(
                         width: double.infinity,
-                        height: 50,
+                        height: 52,
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.indigo,
+                            backgroundColor: const Color(0xFF4F46E5),
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           onPressed: _loginStaff,
                           child: const Text('Masuk Sekarang', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
@@ -646,7 +774,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: isDark ? Colors.black45 : Colors.grey.shade900,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -677,13 +805,13 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
 }
 
 // ==========================================
-// 4. DASHBOARD SUPER USER (MODERN RESPONSIVE)
+// 4. SHELL NAVIGASI OWNER (5 MENU LENGKAP)
 // ==========================================
-class SuperUserDashboard extends StatefulWidget {
+class OwnerDashboardShell extends StatefulWidget {
   final String ownerId;
   final VoidCallback toggleTheme;
   final bool isDarkMode;
-  const SuperUserDashboard({
+  const OwnerDashboardShell({
     Key? key,
     required this.ownerId,
     required this.toggleTheme,
@@ -691,581 +819,664 @@ class SuperUserDashboard extends StatefulWidget {
   }) : super(key: key);
 
   @override
-  State<SuperUserDashboard> createState() => _SuperUserDashboardState();
+  State<OwnerDashboardShell> createState() => _OwnerDashboardShellState();
 }
 
-class _SuperUserDashboardState extends State<SuperUserDashboard> {
+class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   int _selectedIndex = 0;
-  String _storeName = 'Memuat...';
 
-  @override
-  void initState() {
-    super.initState();
-    _loadStoreInfo();
-  }
-
-  void _loadStoreInfo() async {
-    final doc = await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).get();
-    if (doc.exists && mounted) {
-      setState(() {
-        _storeName = doc.data()?['storeName'] ?? 'Toko Saya';
-      });
-    }
+  void _navigateTo(int index) {
+    setState(() => _selectedIndex = index);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isMobile = MediaQuery.of(context).size.width < 768;
+    final isMobile = MediaQuery.of(context).size.width < 820;
 
-    final screens = [
-      StoreProfileView(ownerId: widget.ownerId, onUpdate: _loadStoreInfo),
-      StaffManagementView(ownerId: widget.ownerId),
-      ProductManagementView(ownerId: widget.ownerId),
-      CashierView(ownerId: widget.ownerId, storeName: _storeName),
-    ];
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
+      builder: (context, storeSnap) {
+        final storeData = storeSnap.hasData && storeSnap.data!.exists
+            ? (storeSnap.data!.data() as Map<String, dynamic>)
+            : <String, dynamic>{};
+        final storeName = (storeData['storeName'] ?? 'Toko Saya').toString();
+        final storeAddress = (storeData['address'] ?? '').toString();
+        final storePhone = (storeData['phone'] ?? '').toString();
+        final logoUrl = (storeData['logoUrl'] ?? '').toString();
 
-    final screenTitles = ['Profil Toko', 'Kelola Staff', 'Stok & Barang', 'Kasir POS'];
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.indigo.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text('SUPER USER', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.indigo)),
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(_storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-            tooltip: 'Ganti Tema',
-            onPressed: widget.toggleTheme,
+        final screens = [
+          OwnerDashboardHomeView(
+            ownerId: widget.ownerId,
+            storeName: storeName,
+            storeAddress: storeAddress,
+            storePhone: storePhone,
+            logoUrl: logoUrl,
+            onNavigate: _navigateTo,
           ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-            tooltip: 'Logout',
-            onPressed: () async {
-              await FirebaseAuth.instance.signOut();
-              if (mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => LoginSelectionScreen(toggleTheme: widget.toggleTheme, isDarkMode: widget.isDarkMode),
+          CashierView(ownerId: widget.ownerId, storeName: storeName),
+          ProductManagementView(ownerId: widget.ownerId),
+          StaffManagementView(ownerId: widget.ownerId),
+          StoreProfileView(ownerId: widget.ownerId),
+        ];
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  (route) => false,
-                );
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      bottomNavigationBar: isMobile
-          ? NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.storefront_rounded), label: 'Profil'),
-                NavigationDestination(icon: Icon(Icons.badge_rounded), label: 'Staff'),
-                NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Barang'),
-                NavigationDestination(icon: Icon(Icons.point_of_sale_rounded), label: 'Kasir'),
-              ],
-            )
-          : null,
-      body: Row(
-        children: [
-          if (!isMobile)
-            NavigationRail(
-              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-              labelType: NavigationRailLabelType.all,
-              destinations: const [
-                NavigationRailDestination(icon: Icon(Icons.storefront_rounded), label: Text('Profil')),
-                NavigationRailDestination(icon: Icon(Icons.badge_rounded), label: Text('Staff')),
-                NavigationRailDestination(icon: Icon(Icons.inventory_2_rounded), label: Text('Barang')),
-                NavigationRailDestination(icon: Icon(Icons.point_of_sale_rounded), label: Text('Kasir')),
+                  child: const Text(
+                    'OWNER',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.8),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    storeName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                  ),
+                ),
               ],
             ),
-          if (!isMobile) const VerticalDivider(thickness: 1, width: 1),
-          Expanded(child: screens[_selectedIndex]),
-        ],
-      ),
-    );
-  }
-}
-
-// ==========================================
-// MENU 1: PROFIL TOKO (MODERN CARD)
-// ==========================================
-class StoreProfileView extends StatefulWidget {
-  final String ownerId;
-  final VoidCallback onUpdate;
-  const StoreProfileView({Key? key, required this.ownerId, required this.onUpdate}) : super(key: key);
-
-  @override
-  State<StoreProfileView> createState() => _StoreProfileViewState();
-}
-
-class _StoreProfileViewState extends State<StoreProfileView> {
-  final _nameCtrl = TextEditingController();
-  final _addressCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
-  final _logoUrlCtrl = TextEditingController();
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetch();
-  }
-
-  void _fetch() async {
-    final doc = await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).get();
-    if (doc.exists) {
-      final data = doc.data()!;
-      _nameCtrl.text = data['storeName'] ?? '';
-      _addressCtrl.text = data['address'] ?? '';
-      _phoneCtrl.text = data['phone'] ?? '';
-      _logoUrlCtrl.text = data['logoUrl'] ?? '';
-    }
-    if (mounted) setState(() => _isLoading = false);
-  }
-
-  void _save() async {
-    await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).update({
-      'storeName': _nameCtrl.text.trim(),
-      'address': _addressCtrl.text.trim(),
-      'phone': _phoneCtrl.text.trim(),
-      'logoUrl': _logoUrlCtrl.text.trim(),
-    });
-    widget.onUpdate();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profil Toko Berhasil Diperbarui!'), backgroundColor: Colors.green),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(28.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: Colors.indigo.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                        child: const Icon(Icons.storefront_rounded, color: Colors.indigo, size: 28),
-                      ),
-                      const SizedBox(width: 14),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Informasi Toko', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                          Text('Data ini tampil di bukti struk dan identitas toko', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 32),
-                  TextField(controller: _nameCtrl, decoration: InputDecoration(labelText: 'Nama Toko', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
-                  const SizedBox(height: 16),
-                  TextField(controller: _addressCtrl, maxLines: 2, decoration: InputDecoration(labelText: 'Alamat Toko', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
-                  const SizedBox(height: 16),
-                  TextField(controller: _phoneCtrl, decoration: InputDecoration(labelText: 'Nomor WhatsApp / HP', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
-                  const SizedBox(height: 16),
-                  TextField(controller: _logoUrlCtrl, decoration: InputDecoration(labelText: 'URL Gambar Logo Toko', helperText: 'Opsional: masukkan tautan link gambar logo', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.indigo,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      icon: const Icon(Icons.save_rounded),
-                      label: const Text('Simpan Perubahan', style: TextStyle(fontWeight: FontWeight.bold)),
-                      onPressed: _save,
-                    ),
-                  ),
-                ],
+            actions: [
+              IconButton(
+                icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                tooltip: 'Ganti Tema',
+                onPressed: widget.toggleTheme,
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ==========================================
-// MENU 2: MANAJEMEN STAFF (RESPONSIVE)
-// ==========================================
-class StaffManagementView extends StatefulWidget {
-  final String ownerId;
-  const StaffManagementView({Key? key, required this.ownerId}) : super(key: key);
-
-  @override
-  State<StaffManagementView> createState() => _StaffManagementViewState();
-}
-
-class _StaffManagementViewState extends State<StaffManagementView> {
-  final _nameCtrl = TextEditingController();
-  final _userCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
-  String _selectedRole = 'Admin';
-
-  void _addStaff() async {
-    final name = _nameCtrl.text.trim();
-    final user = _userCtrl.text.trim();
-    final pass = _passwordCtrl.text.trim();
-
-    if (name.isEmpty || user.isEmpty || pass.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lengkapi semua kolom!')));
-      return;
-    }
-
-    await FirebaseFirestore.instance
-        .collection('stores')
-        .doc(widget.ownerId)
-        .collection('staffs')
-        .add({
-      'name': name,
-      'username': user,
-      'password': pass,
-      'role': _selectedRole.toLowerCase(),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    _nameCtrl.clear();
-    _userCtrl.clear();
-    _passwordCtrl.clear();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Staff Berhasil Ditambahkan!'), backgroundColor: Colors.green));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final staffRef = FirebaseFirestore.instance
-        .collection('stores')
-        .doc(widget.ownerId)
-        .collection('staffs')
-        .snapshots();
-
-    final isMobile = MediaQuery.of(context).size.width < 900;
-
-    final formWidget = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Tambah Karyawan Baru', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 16),
-            TextField(controller: _nameCtrl, decoration: InputDecoration(labelText: 'Nama Karyawan', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-            const SizedBox(height: 12),
-            TextField(controller: _userCtrl, decoration: InputDecoration(labelText: 'Username Login', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-            const SizedBox(height: 12),
-            TextField(controller: _passwordCtrl, decoration: InputDecoration(labelText: 'Password', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _selectedRole,
-              decoration: InputDecoration(labelText: 'Hak Akses / Posisi', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-              items: const [
-                DropdownMenuItem(value: 'Admin', child: Text('Admin (Kelola Barang)')),
-                DropdownMenuItem(value: 'Kasir', child: Text('Kasir (Transaksi)')),
-              ],
-              onChanged: (v) => setState(() => _selectedRole = v!),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                onPressed: _addStaff,
-                label: const Text('Buat Akun Staff', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final listWidget = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Daftar Staff Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const Divider(),
-            StreamBuilder<QuerySnapshot>(
-              stream: staffRef,
-              builder: (context, snap) {
-                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                final docs = snap.data!.docs;
-                if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(20), child: Center(child: Text('Belum ada staff.')));
-                return ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: docs.length,
-                  separatorBuilder: (_, __) => const Divider(),
-                  itemBuilder: (context, i) {
-                    final d = docs[i].data() as Map<String, dynamic>;
-                    final isKasir = (d['role'] ?? '') == 'kasir';
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: isKasir ? Colors.green.withOpacity(0.15) : Colors.blue.withOpacity(0.15),
-                        child: Icon(isKasir ? Icons.point_of_sale_rounded : Icons.admin_panel_settings_rounded,
-                            color: isKasir ? Colors.green.shade700 : Colors.blue.shade700),
+              IconButton(
+                icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                tooltip: 'Logout',
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (mounted) {
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => LoginSelectionScreen(
+                          toggleTheme: widget.toggleTheme,
+                          isDarkMode: widget.isDarkMode,
+                        ),
                       ),
-                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('User: ${d['username']}  •  Role: ${(d['role'] ?? '').toUpperCase()}  •  Pass: ${d['password']}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                        onPressed: () => docs[i].reference.delete(),
-                      ),
+                      (route) => false,
                     );
-                  },
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (isMobile) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            formWidget,
-            const SizedBox(height: 16),
-            listWidget,
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 360, child: formWidget),
-          const SizedBox(width: 20),
-          Expanded(child: SingleChildScrollView(child: listWidget)),
-        ],
-      ),
-    );
-  }
-}
-
-// ==========================================
-// MENU 3: MANAJEMEN BARANG (MODERN LIST)
-// ==========================================
-class ProductManagementView extends StatefulWidget {
-  final String ownerId;
-  const ProductManagementView({Key? key, required this.ownerId}) : super(key: key);
-
-  @override
-  State<ProductManagementView> createState() => _ProductManagementViewState();
-}
-
-class _ProductManagementViewState extends State<ProductManagementView> {
-  final _nameCtrl = TextEditingController();
-  final _priceCtrl = TextEditingController();
-  final _stockCtrl = TextEditingController();
-  String _searchQuery = '';
-
-  void _showAddOrEditDialog([DocumentSnapshot? doc]) {
-    if (doc != null) {
-      final d = doc.data() as Map<String, dynamic>;
-      _nameCtrl.text = d['name'] ?? '';
-      _priceCtrl.text = (d['price'] ?? 0).toString();
-      _stockCtrl.text = (d['stock'] ?? 0).toString();
-    } else {
-      _nameCtrl.clear();
-      _priceCtrl.clear();
-      _stockCtrl.clear();
-    }
-
-    showDialog(
-      context: context,
-      builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(doc == null ? 'Input Barang Baru' : 'Edit Barang / Stok'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: _nameCtrl, decoration: InputDecoration(labelText: 'Nama Produk', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-            const SizedBox(height: 12),
-            TextField(controller: _priceCtrl, decoration: InputDecoration(labelText: 'Harga Jual (Rp)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))), keyboardType: TextInputType.number),
-            const SizedBox(height: 12),
-            TextField(controller: _stockCtrl, decoration: InputDecoration(labelText: 'Jumlah Stok', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))), keyboardType: TextInputType.number),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo, foregroundColor: Colors.white),
-            onPressed: () async {
-              final name = _nameCtrl.text.trim();
-              final price = double.tryParse(_priceCtrl.text) ?? 0;
-              final stock = int.tryParse(_stockCtrl.text) ?? 0;
-
-              if (doc == null) {
-                await FirebaseFirestore.instance
-                    .collection('stores')
-                    .doc(widget.ownerId)
-                    .collection('products')
-                    .add({
-                  'name': name,
-                  'price': price,
-                  'stock': stock,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
-              } else {
-                await doc.reference.update({
-                  'name': name,
-                  'price': price,
-                  'stock': stock,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
-              }
-              Navigator.pop(c);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final prodRef = FirebaseFirestore.instance
-        .collection('stores')
-        .doc(widget.ownerId)
-        .collection('products')
-        .orderBy('name')
-        .snapshots();
-
-    return Padding(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Cari barang...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
-                ),
+                  }
+                },
               ),
-              const SizedBox(width: 14),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.indigo,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Tambah Barang', style: TextStyle(fontWeight: FontWeight.bold)),
-                onPressed: () => _showAddOrEditDialog(),
-              ),
+              const SizedBox(width: 8),
             ],
           ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: prodRef,
-              builder: (context, snap) {
-                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                var docs = snap.data!.docs;
-                if (_searchQuery.isNotEmpty) {
-                  docs = docs.where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchQuery)).toList();
+          bottomNavigationBar: isMobile
+              ? NavigationBar(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: _navigateTo,
+                  destinations: const [
+                    NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
+                    NavigationDestination(icon: Icon(Icons.point_of_sale_rounded), label: 'Kasir'),
+                    NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Barang'),
+                    NavigationDestination(icon: Icon(Icons.badge_rounded), label: 'Staff'),
+                    NavigationDestination(icon: Icon(Icons.storefront_rounded), label: 'Profil'),
+                  ],
+                )
+              : null,
+          body: Row(
+            children: [
+              if (!isMobile)
+                Container(
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF151F32) : Colors.white,
+                    border: Border(
+                      right: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade200),
+                    ),
+                  ),
+                  child: NavigationRail(
+                    backgroundColor: Colors.transparent,
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: _navigateTo,
+                    labelType: NavigationRailLabelType.all,
+                    minWidth: 84,
+                    indicatorColor: const Color(0xFF4F46E5).withOpacity(0.14),
+                    selectedIconTheme: const IconThemeData(color: Color(0xFF4F46E5)),
+                    selectedLabelTextStyle: const TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12),
+                    destinations: const [
+                      NavigationRailDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard_rounded), label: Text('Dashboard')),
+                      NavigationRailDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale_rounded), label: Text('Kasir')),
+                      NavigationRailDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2_rounded), label: Text('Barang')),
+                      NavigationRailDestination(icon: Icon(Icons.badge_outlined), selectedIcon: Icon(Icons.badge_rounded), label: Text('Staff')),
+                      NavigationRailDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront_rounded), label: Text('Profil Toko')),
+                    ],
+                  ),
+                ),
+              Expanded(child: screens[_selectedIndex]),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ==========================================
+// MENU 0: DASHBOARD UTAMA OWNER (REAL DASHBOARD)
+// ==========================================
+class OwnerDashboardHomeView extends StatelessWidget {
+  final String ownerId;
+  final String storeName;
+  final String storeAddress;
+  final String storePhone;
+  final String logoUrl;
+  final ValueChanged<int> onNavigate;
+
+  const OwnerDashboardHomeView({
+    Key? key,
+    required this.ownerId,
+    required this.storeName,
+    required this.storeAddress,
+    required this.storePhone,
+    required this.logoUrl,
+    required this.onNavigate,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final width = MediaQuery.of(context).size.width;
+    final isWide = width >= 900;
+
+    final storeRef = FirebaseFirestore.instance.collection('stores').doc(ownerId);
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: storeRef.collection('transactions').orderBy('createdAt', descending: true).snapshots(),
+      builder: (context, txSnap) {
+        return StreamBuilder<QuerySnapshot>(
+          stream: storeRef.collection('products').snapshots(),
+          builder: (context, prodSnap) {
+            return StreamBuilder<QuerySnapshot>(
+              stream: storeRef.collection('staffs').snapshots(),
+              builder: (context, staffSnap) {
+                final now = DateTime.now();
+                final txDocs = txSnap.data?.docs ?? [];
+                final prodDocs = prodSnap.data?.docs ?? [];
+                final staffCount = staffSnap.data?.docs.length ?? 0;
+
+                double omzetHariIni = 0;
+                double totalOmzet = 0;
+                int transaksiHariIni = 0;
+
+                for (final doc in txDocs) {
+                  final d = doc.data() as Map<String, dynamic>;
+                  final total = (d['total'] ?? 0).toDouble();
+                  totalOmzet += total;
+                  final ts = d['createdAt'] as Timestamp?;
+                  if (ts != null && isSameDay(ts.toDate(), now)) {
+                    omzetHariIni += total;
+                    transaksiHariIni++;
+                  }
                 }
 
-                if (docs.isEmpty) return const Center(child: Text('Barang tidak ditemukan.'));
+                final lowStockProducts = prodDocs.where((doc) {
+                  final d = doc.data() as Map<String, dynamic>;
+                  final stock = (d['stock'] ?? 0) as num;
+                  return stock <= 5;
+                }).toList();
 
-                return ListView.separated(
-                  itemCount: docs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, i) {
-                    final d = docs[i].data() as Map<String, dynamic>;
-                    final stock = d['stock'] ?? 0;
-                    return ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      subtitle: Text('Rp ${(d['price'] ?? 0).toInt()}  |  Stok: $stock unit',
-                          style: TextStyle(color: stock <= 0 ? Colors.red : Colors.grey.shade700, fontWeight: FontWeight.w500)),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_rounded, size: 20, color: Colors.blue),
-                            tooltip: 'Ubah Harga/Stok',
-                            onPressed: () => _showAddOrEditDialog(docs[i]),
+                          // 1. HERO BANNER SAPAAN OWNER
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF7C3AED)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF4F46E5).withOpacity(0.28),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 60,
+                                  height: 60,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: Colors.white.withOpacity(0.3)),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: logoUrl.isNotEmpty
+                                      ? Image.network(
+                                          logoUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => const Icon(Icons.storefront_rounded, color: Colors.white, size: 32),
+                                        )
+                                      : const Icon(Icons.storefront_rounded, color: Colors.white, size: 32),
+                                ),
+                                const SizedBox(width: 18),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withOpacity(0.2),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          formatTanggalSekarang(),
+                                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Halo, Owner $storeName 👋',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        storeAddress.isNotEmpty
+                                            ? '$storeAddress${storePhone.isNotEmpty ? ' • $storePhone' : ''}'
+                                            : 'Pantau omzet, stok barang, dan transaksi toko Anda secara real-time.',
+                                        style: TextStyle(color: Colors.white.withOpacity(0.88), fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
-                            tooltip: 'Hapus',
-                            onPressed: () => docs[i].reference.delete(),
+                          const SizedBox(height: 20),
+
+                          // 2. RINGKASAN STATISTIK (4 KPI CARDS)
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              int crossAxisCount = 2;
+                              double aspect = 1.65;
+                              if (constraints.maxWidth >= 900) {
+                                crossAxisCount = 4;
+                                aspect = 1.65;
+                              } else if (constraints.maxWidth < 500) {
+                                crossAxisCount = 2;
+                                aspect = 1.35;
+                              }
+                              return GridView.count(
+                                crossAxisCount: crossAxisCount,
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                mainAxisSpacing: 14,
+                                crossAxisSpacing: 14,
+                                childAspectRatio: aspect,
+                                children: [
+                                  _StatCard(
+                                    title: 'Omzet Hari Ini',
+                                    value: formatRupiah(omzetHariIni),
+                                    subtitle: '$transaksiHariIni transaksi hari ini',
+                                    icon: Icons.payments_rounded,
+                                    color: const Color(0xFF10B981),
+                                  ),
+                                  _StatCard(
+                                    title: 'Total Omzet',
+                                    value: formatRupiah(totalOmzet),
+                                    subtitle: '${txDocs.length} total transaksi',
+                                    icon: Icons.trending_up_rounded,
+                                    color: const Color(0xFF4F46E5),
+                                  ),
+                                  _StatCard(
+                                    title: 'Total Produk',
+                                    value: '${prodDocs.length} Item',
+                                    subtitle: lowStockProducts.isEmpty
+                                        ? 'Semua stok aman'
+                                        : '${lowStockProducts.length} barang stok menipis',
+                                    icon: Icons.inventory_2_rounded,
+                                    color: lowStockProducts.isEmpty ? const Color(0xFF0EA5E9) : const Color(0xFFEF4444),
+                                  ),
+                                  _StatCard(
+                                    title: 'Total Staff',
+                                    value: '$staffCount Orang',
+                                    subtitle: 'Admin & Kasir aktif',
+                                    icon: Icons.groups_rounded,
+                                    color: const Color(0xFFF59E0B),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
+                          const SizedBox(height: 22),
+
+                          // 3. AKSI CEPAT (QUICK ACTIONS)
+                          const Text('Aksi Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _QuickActionButton(
+                                icon: Icons.point_of_sale_rounded,
+                                label: 'Buka Kasir',
+                                color: const Color(0xFF10B981),
+                                onTap: () => onNavigate(1),
+                              ),
+                              _QuickActionButton(
+                                icon: Icons.add_box_rounded,
+                                label: 'Kelola Barang',
+                                color: const Color(0xFF4F46E5),
+                                onTap: () => onNavigate(2),
+                              ),
+                              _QuickActionButton(
+                                icon: Icons.person_add_alt_1_rounded,
+                                label: 'Kelola Staff',
+                                color: const Color(0xFFF59E0B),
+                                onTap: () => onNavigate(3),
+                              ),
+                              _QuickActionButton(
+                                icon: Icons.settings_rounded,
+                                label: 'Profil Toko',
+                                color: const Color(0xFF64748B),
+                                onTap: () => onNavigate(4),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+
+                          // 4. TRANSAKSI TERAKHIR & STOK MENIPIS
+                          if (isWide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 3, child: _buildRecentTransactionsCard(txDocs, isDark)),
+                                const SizedBox(width: 16),
+                                Expanded(flex: 2, child: _buildLowStockCard(lowStockProducts, isDark)),
+                              ],
+                            )
+                          else ...[
+                            _buildRecentTransactionsCard(txDocs, isDark),
+                            const SizedBox(height: 16),
+                            _buildLowStockCard(lowStockProducts, isDark),
+                          ],
                         ],
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 );
               },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildRecentTransactionsCard(List<QueryDocumentSnapshot> txDocs, bool isDark) {
+    final recent = txDocs.take(5).toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.receipt_long_rounded, color: Color(0xFF4F46E5), size: 20),
+                    SizedBox(width: 8),
+                    Text('Transaksi Terakhir', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => onNavigate(1),
+                  child: const Text('Buka Kasir →'),
+                ),
+              ],
             ),
-          ),
-        ],
+            const Divider(),
+            if (recent.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text('Belum ada transaksi penjualan.', style: TextStyle(color: Colors.grey.shade500)),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: recent.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final d = recent[i].data() as Map<String, dynamic>;
+                  final total = (d['total'] ?? 0) as num;
+                  final itemCount = d['itemCount'] ?? 0;
+                  final ts = d['createdAt'] as Timestamp?;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 18,
+                      backgroundColor: const Color(0xFF10B981).withOpacity(0.14),
+                      child: const Icon(Icons.check_rounded, color: Color(0xFF10B981), size: 18),
+                    ),
+                    title: Text('Penjualan ($itemCount item)', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text(formatWaktu(ts), style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                    trailing: Text(
+                      formatRupiah(total),
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF10B981), fontSize: 14),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLowStockCard(List<QueryDocumentSnapshot> lowStockProducts, bool isDark) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: Color(0xFFEF4444), size: 20),
+                    SizedBox(width: 8),
+                    Text('Stok Menipis (≤ 5)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => onNavigate(2),
+                  child: const Text('Restok →'),
+                ),
+              ],
+            ),
+            const Divider(),
+            if (lowStockProducts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Column(
+                    children: [
+                      const Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 34),
+                      const SizedBox(height: 6),
+                      Text('Semua stok barang aman!', style: TextStyle(color: Colors.grey.shade500)),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: lowStockProducts.length > 5 ? 5 : lowStockProducts.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, i) {
+                  final d = lowStockProducts[i].data() as Map<String, dynamic>;
+                  final stock = d['stock'] ?? 0;
+                  final price = (d['price'] ?? 0) as num;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text(formatRupiah(price), style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Sisa $stock',
+                        style: const TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  final String title;
+  final String value;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+
+  const _StatCard({
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.13),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: color, size: 18),
+                ),
+              ],
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+              ),
+            ),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.25)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 20),
+            const SizedBox(width: 8),
+            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13)),
+          ],
+        ),
       ),
     );
   }
 }
 
 // ==========================================
-// MENU 4: KASIR MODERN (POS RESPONSIF)
+// MENU 1: KASIR TOKO KELONTONG (CEPAT & RINGKAS)
 // ==========================================
 class CashierView extends StatefulWidget {
   final String ownerId;
@@ -1310,10 +1521,12 @@ class _CashierViewState extends State<CashierView> {
   }
 
   double get _totalPrice => _cart.fold(0, (sum, item) => sum + item.subTotal);
+  int get _totalQty => _cart.fold(0, (sum, item) => sum + item.qty);
 
   void _processPayment() async {
     if (_cart.isEmpty) return;
 
+    final paidTotal = _totalPrice;
     final batch = FirebaseFirestore.instance.batch();
     final transRef = FirebaseFirestore.instance
         .collection('stores')
@@ -1322,8 +1535,8 @@ class _CashierViewState extends State<CashierView> {
         .doc();
 
     batch.set(transRef, {
-      'total': _totalPrice,
-      'itemCount': _cart.fold<int>(0, (s, i) => s + i.qty),
+      'total': paidTotal,
+      'itemCount': _totalQty,
       'items': _cart.map((e) => {
         'id': e.id,
         'name': e.name,
@@ -1345,6 +1558,7 @@ class _CashierViewState extends State<CashierView> {
 
     await batch.commit();
 
+    if (!mounted) return;
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -1354,27 +1568,33 @@ class _CashierViewState extends State<CashierView> {
           children: [
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: Colors.green.withOpacity(0.12), shape: BoxShape.circle),
-              child: const Icon(Icons.check_circle_rounded, color: Colors.green, size: 54),
+              decoration: BoxDecoration(color: const Color(0xFF10B981).withOpacity(0.12), shape: BoxShape.circle),
+              child: const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 54),
             ),
             const SizedBox(height: 16),
             const Text('Pembayaran Berhasil!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('Total Transaksi: Rp ${_totalPrice.toInt()}', style: const TextStyle(fontSize: 16, color: Colors.green, fontWeight: FontWeight.bold)),
+            Text(
+              'Total: ${formatRupiah(paidTotal)}',
+              style: const TextStyle(fontSize: 18, color: Color(0xFF10B981), fontWeight: FontWeight.bold),
+            ),
           ],
         ),
         actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.indigo,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4F46E5),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () {
+                Navigator.pop(context);
+                setState(() => _cart.clear());
+              },
+              child: const Text('Selesai / Transaksi Baru'),
             ),
-            onPressed: () {
-              Navigator.pop(context);
-              setState(() => _cart.clear());
-            },
-            child: const Text('Transaksi Baru'),
           ),
         ],
       ),
@@ -1387,20 +1607,27 @@ class _CashierViewState extends State<CashierView> {
         .collection('stores')
         .doc(widget.ownerId)
         .collection('products')
+        .orderBy('name')
         .snapshots();
 
-    final isMobile = MediaQuery.of(context).size.width < 800;
+    final isMobile = MediaQuery.of(context).size.width < 820;
 
     final cartPanel = Card(
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(18.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Keranjang Kasir', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Row(
+                  children: [
+                    const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
+                    const SizedBox(width: 8),
+                    Text('Keranjang ($_totalQty)', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  ],
+                ),
                 if (_cart.isNotEmpty)
                   TextButton.icon(
                     icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
@@ -1416,34 +1643,38 @@ class _CashierViewState extends State<CashierView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.shopping_cart_outlined, size: 48, color: Colors.grey.shade400),
+                          Icon(Icons.shopping_cart_outlined, size: 46, color: Colors.grey.shade400),
                           const SizedBox(height: 8),
-                          Text('Belum ada barang dipilih', style: TextStyle(color: Colors.grey.shade500)),
+                          Text('Cari & tambah barang untuk transaksi', style: TextStyle(color: Colors.grey.shade500)),
                         ],
                       ),
                     )
-                  : ListView.builder(
+                  : ListView.separated(
                       itemCount: _cart.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
                         final item = _cart[i];
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6.0),
+                          padding: const EdgeInsets.symmetric(vertical: 8.0),
                           child: Row(
                             children: [
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    Text('Rp ${item.price.toInt()} x ${item.qty} = Rp ${item.subTotal.toInt()}',
-                                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${formatRupiah(item.price)} × ${item.qty} = ${formatRupiah(item.subTotal)}',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                                    ),
                                   ],
                                 ),
                               ),
                               Row(
                                 children: [
                                   IconButton(
-                                    icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                                    icon: const Icon(Icons.remove_circle_outline_rounded, size: 22),
                                     onPressed: () {
                                       setState(() {
                                         if (item.qty > 1) {
@@ -1454,9 +1685,9 @@ class _CashierViewState extends State<CashierView> {
                                       });
                                     },
                                   ),
-                                  Text('${item.qty}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  Text('${item.qty}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                   IconButton(
-                                    icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                                    icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
                                     onPressed: () {
                                       if (item.qty < item.maxStock) {
                                         setState(() => item.qty++);
@@ -1475,22 +1706,27 @@ class _CashierViewState extends State<CashierView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Total Pembayaran', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text('Rp ${_totalPrice.toInt()}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.green)),
+                const Text('Total Harga', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text(
+                  formatRupiah(_totalPrice),
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF10B981)),
+                ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               height: 50,
-              child: ElevatedButton(
+              child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade600,
+                  backgroundColor: const Color(0xFF10B981),
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
+                icon: const Icon(Icons.payments_rounded),
                 onPressed: _cart.isEmpty ? null : _processPayment,
-                child: const Text('PROSES BAYAR (SELESAI)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                label: const Text('BAYAR SEKARANG', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
@@ -1498,18 +1734,17 @@ class _CashierViewState extends State<CashierView> {
       ),
     );
 
-    final productGrid = Card(
+    final productList = Card(
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
-              decoration: InputDecoration(
-                hintText: 'Cari menu / produk...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              decoration: const InputDecoration(
+                hintText: 'Ketik nama barang yang dicari...',
+                prefixIcon: Icon(Icons.search_rounded),
+                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
               onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
             ),
@@ -1524,30 +1759,40 @@ class _CashierViewState extends State<CashierView> {
                     docs = docs.where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchFilter)).toList();
                   }
 
-                  if (docs.isEmpty) return const Center(child: Text('Barang tidak ditemukan.'));
+                  if (docs.isEmpty) {
+                    return const Center(child: Text('Barang tidak ditemukan.'));
+                  }
 
                   return ListView.separated(
                     itemCount: docs.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, i) {
                       final d = docs[i].data() as Map<String, dynamic>;
-                      final stock = d['stock'] ?? 0;
+                      final stock = (d['stock'] ?? 0) as int;
+                      final price = (d['price'] ?? 0).toDouble();
                       return ListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        subtitle: Text('Rp ${(d['price'] ?? 0).toInt()}  •  Stok: $stock',
-                            style: TextStyle(color: stock <= 0 ? Colors.red : Colors.green.shade700, fontWeight: FontWeight.w600)),
+                        subtitle: Text(
+                          '${formatRupiah(price)}  •  Stok: $stock',
+                          style: TextStyle(
+                            color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
                         trailing: ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.indigo,
+                            backgroundColor: const Color(0xFF4F46E5),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
-                          onPressed: stock > 0 ? () => _addToCart(docs[i].id, d['name'] ?? '', (d['price'] ?? 0).toDouble(), stock) : null,
+                          onPressed: stock > 0 ? () => _addToCart(docs[i].id, d['name'] ?? '', price, stock) : null,
                           child: const Text('+ Tambah', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       );
@@ -1564,19 +1809,23 @@ class _CashierViewState extends State<CashierView> {
     if (isMobile) {
       return DefaultTabController(
         length: 2,
-        child: Scaffold(
-          appBar: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.grid_view_rounded), text: 'Produk'),
-              Tab(icon: Icon(Icons.shopping_bag_outlined), text: 'Keranjang'),
-            ],
-          ),
-          body: TabBarView(
-            children: [
-              Padding(padding: const EdgeInsets.all(12), child: productGrid),
-              Padding(padding: const EdgeInsets.all(12), child: cartPanel),
-            ],
-          ),
+        child: Column(
+          children: [
+            TabBar(
+              tabs: [
+                const Tab(icon: Icon(Icons.list_alt_rounded), text: 'Cari Barang'),
+                Tab(icon: const Icon(Icons.shopping_cart_rounded), text: 'Keranjang ($_totalQty)'),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  Padding(padding: const EdgeInsets.all(12), child: productList),
+                  Padding(padding: const EdgeInsets.all(12), child: cartPanel),
+                ],
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -1585,7 +1834,7 @@ class _CashierViewState extends State<CashierView> {
       padding: const EdgeInsets.all(16.0),
       child: Row(
         children: [
-          Expanded(flex: 3, child: productGrid),
+          Expanded(flex: 3, child: productList),
           const SizedBox(width: 14),
           Expanded(flex: 2, child: cartPanel),
         ],
@@ -1595,7 +1844,496 @@ class _CashierViewState extends State<CashierView> {
 }
 
 // ==========================================
-// 5. ROLE STAFF ADMIN (SINGLE MENU)
+// MENU 2: MANAJEMEN BARANG (LIST RINGKAS KELONTONG)
+// ==========================================
+class ProductManagementView extends StatefulWidget {
+  final String ownerId;
+  const ProductManagementView({Key? key, required this.ownerId}) : super(key: key);
+
+  @override
+  State<ProductManagementView> createState() => _ProductManagementViewState();
+}
+
+class _ProductManagementViewState extends State<ProductManagementView> {
+  final _nameCtrl = TextEditingController();
+  final _priceCtrl = TextEditingController();
+  final _stockCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  void _showAddOrEditDialog([DocumentSnapshot? doc]) {
+    if (doc != null) {
+      final d = doc.data() as Map<String, dynamic>;
+      _nameCtrl.text = d['name'] ?? '';
+      _priceCtrl.text = (d['price'] ?? 0).toInt().toString();
+      _stockCtrl.text = (d['stock'] ?? 0).toString();
+    } else {
+      _nameCtrl.clear();
+      _priceCtrl.clear();
+      _stockCtrl.clear();
+    }
+
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(doc == null ? 'Input Barang Baru' : 'Ubah Barang / Harga / Stok'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Nama Barang')),
+            const SizedBox(height: 12),
+            TextField(controller: _priceCtrl, decoration: const InputDecoration(labelText: 'Harga Satuan (Angka saja, misal 15000)'), keyboardType: TextInputType.number),
+            const SizedBox(height: 12),
+            TextField(controller: _stockCtrl, decoration: const InputDecoration(labelText: 'Jumlah Stok'), keyboardType: TextInputType.number),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4F46E5), foregroundColor: Colors.white),
+            onPressed: () async {
+              final name = _nameCtrl.text.trim();
+              final price = double.tryParse(_priceCtrl.text.replaceAll('.', '').trim()) ?? 0;
+              final stock = int.tryParse(_stockCtrl.text.trim()) ?? 0;
+
+              if (name.isEmpty) return;
+
+              if (doc == null) {
+                await FirebaseFirestore.instance
+                    .collection('stores')
+                    .doc(widget.ownerId)
+                    .collection('products')
+                    .add({
+                  'name': name,
+                  'price': price,
+                  'stock': stock,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              } else {
+                await doc.reference.update({
+                  'name': name,
+                  'price': price,
+                  'stock': stock,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              }
+              if (c.mounted) Navigator.pop(c);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prodRef = FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('products')
+        .orderBy('name')
+        .snapshots();
+
+    return Padding(
+      padding: const EdgeInsets.all(20.0),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        hintText: 'Cari nama barang...',
+                        prefixIcon: Icon(Icons.search_rounded),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v.toLowerCase()),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4F46E5),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Tambah', style: TextStyle(fontWeight: FontWeight.bold)),
+                    onPressed: () => _showAddOrEditDialog(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: prodRef,
+                  builder: (context, snap) {
+                    if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                    var docs = snap.data!.docs;
+                    if (_searchQuery.isNotEmpty) {
+                      docs = docs.where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchQuery)).toList();
+                    }
+
+                    if (docs.isEmpty) return const Center(child: Text('Barang tidak ditemukan.'));
+
+                    return ListView.separated(
+                      itemCount: docs.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, i) {
+                        final d = docs[i].data() as Map<String, dynamic>;
+                        final stock = (d['stock'] ?? 0) as int;
+                        final price = (d['price'] ?? 0) as num;
+                        return ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          subtitle: Text(
+                            '${formatRupiah(price)}  |  Stok: $stock unit',
+                            style: TextStyle(
+                              color: stock <= 5 ? Colors.red : Colors.grey.shade600,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_rounded, size: 20, color: Color(0xFF4F46E5)),
+                                tooltip: 'Ubah Harga/Stok',
+                                onPressed: () => _showAddOrEditDialog(docs[i]),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
+                                tooltip: 'Hapus',
+                                onPressed: () => docs[i].reference.delete(),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// MENU 3: MANAJEMEN STAFF
+// ==========================================
+class StaffManagementView extends StatefulWidget {
+  final String ownerId;
+  const StaffManagementView({Key? key, required this.ownerId}) : super(key: key);
+
+  @override
+  State<StaffManagementView> createState() => _StaffManagementViewState();
+}
+
+class _StaffManagementViewState extends State<StaffManagementView> {
+  final _nameCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  String _selectedRole = 'Admin';
+
+  void _addStaff() async {
+    final name = _nameCtrl.text.trim();
+    final user = _userCtrl.text.trim();
+    final pass = _passwordCtrl.text.trim();
+
+    if (name.isEmpty || user.isEmpty || pass.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lengkapi semua kolom!')));
+      return;
+    }
+
+    await FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('staffs')
+        .add({
+      'name': name,
+      'username': user,
+      'password': pass,
+      'role': _selectedRole.toLowerCase(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    _nameCtrl.clear();
+    _userCtrl.clear();
+    _passwordCtrl.clear();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Staff Berhasil Ditambahkan!'), backgroundColor: Color(0xFF10B981)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final staffRef = FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('staffs')
+        .snapshots();
+
+    final isMobile = MediaQuery.of(context).size.width < 900;
+
+    final formWidget = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Tambah Karyawan Baru', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Nama Karyawan')),
+            const SizedBox(height: 12),
+            TextField(controller: _userCtrl, decoration: const InputDecoration(labelText: 'Username Login')),
+            const SizedBox(height: 12),
+            TextField(controller: _passwordCtrl, decoration: const InputDecoration(labelText: 'Password')),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _selectedRole,
+              decoration: const InputDecoration(labelText: 'Posisi / Role'),
+              items: const [
+                DropdownMenuItem(value: 'Admin', child: Text('Admin (Kelola Barang)')),
+                DropdownMenuItem(value: 'Kasir', child: Text('Kasir (Transaksi)')),
+              ],
+              onChanged: (v) => setState(() => _selectedRole = v!),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF4F46E5),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                onPressed: _addStaff,
+                label: const Text('Buat Akun Staff', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final listWidget = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Daftar Staff Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Divider(),
+            StreamBuilder<QuerySnapshot>(
+              stream: staffRef,
+              builder: (context, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final docs = snap.data!.docs;
+                if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(20), child: Center(child: Text('Belum ada staff.')));
+                return ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: docs.length,
+                  separatorBuilder: (_, __) => const Divider(),
+                  itemBuilder: (context, i) {
+                    final d = docs[i].data() as Map<String, dynamic>;
+                    final isKasir = (d['role'] ?? '') == 'kasir';
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        backgroundColor: isKasir ? const Color(0xFF10B981).withOpacity(0.14) : const Color(0xFF4F46E5).withOpacity(0.14),
+                        child: Icon(
+                          isKasir ? Icons.point_of_sale_rounded : Icons.inventory_2_rounded,
+                          color: isKasir ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+                        ),
+                      ),
+                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('User: ${d['username']}  •  Role: ${(d['role'] ?? '').toUpperCase()}  •  Pass: ${d['password']}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                        onPressed: () => docs[i].reference.delete(),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isMobile) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            formWidget,
+            const SizedBox(height: 16),
+            listWidget,
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(20.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 360, child: formWidget),
+          const SizedBox(width: 20),
+          Expanded(child: SingleChildScrollView(child: listWidget)),
+        ],
+      ),
+    );
+  }
+}
+
+// ==========================================
+// MENU 4: PROFIL TOKO (TERPISAH DARI DASHBOARD)
+// ==========================================
+class StoreProfileView extends StatefulWidget {
+  final String ownerId;
+  const StoreProfileView({Key? key, required this.ownerId}) : super(key: key);
+
+  @override
+  State<StoreProfileView> createState() => _StoreProfileViewState();
+}
+
+class _StoreProfileViewState extends State<StoreProfileView> {
+  final _nameCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _logoUrlCtrl = TextEditingController();
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  void _fetch() async {
+    final doc = await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).get();
+    if (doc.exists) {
+      final data = doc.data()!;
+      _nameCtrl.text = data['storeName'] ?? '';
+      _addressCtrl.text = data['address'] ?? '';
+      _phoneCtrl.text = data['phone'] ?? '';
+      _logoUrlCtrl.text = data['logoUrl'] ?? '';
+    }
+    if (mounted) setState(() => _isLoading = false);
+  }
+
+  void _save() async {
+    await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).update({
+      'storeName': _nameCtrl.text.trim(),
+      'address': _addressCtrl.text.trim(),
+      'phone': _phoneCtrl.text.trim(),
+      'logoUrl': _logoUrlCtrl.text.trim(),
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profil Toko Berhasil Disimpan!'), backgroundColor: Color(0xFF10B981)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24.0),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(28.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4F46E5).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.storefront_rounded, color: Color(0xFF4F46E5), size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Pengaturan Profil Toko', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                          Text('Nama toko digunakan untuk login staff & identitas struk', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 32),
+                  TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Nama Toko')),
+                  const SizedBox(height: 16),
+                  TextField(controller: _addressCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Alamat Toko')),
+                  const SizedBox(height: 16),
+                  TextField(controller: _phoneCtrl, decoration: const InputDecoration(labelText: 'No HP / WhatsApp Toko')),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _logoUrlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'URL Gambar Logo Toko (Opsional)',
+                      helperText: 'Tempel link gambar logo toko jika ada',
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4F46E5),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: const Icon(Icons.save_rounded),
+                      label: const Text('Simpan Profil Toko', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      onPressed: _save,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// 5. ROLE STAFF ADMIN (HANYA MENU BARANG)
 // ==========================================
 class AdminSingleMenuScreen extends StatelessWidget {
   final String ownerId;
@@ -1617,7 +2355,22 @@ class AdminSingleMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Admin Barang: $staffName ($storeName)'),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF4F46E5).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text('ADMIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5))),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text('$staffName • $storeName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
@@ -1647,7 +2400,7 @@ class AdminSingleMenuScreen extends StatelessWidget {
 }
 
 // ==========================================
-// 6. ROLE STAFF KASIR (SINGLE MENU)
+// 6. ROLE STAFF KASIR (HANYA MENU KASIR)
 // ==========================================
 class KasirSingleMenuScreen extends StatelessWidget {
   final String ownerId;
@@ -1669,7 +2422,22 @@ class KasirSingleMenuScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Kasir: $staffName ($storeName)'),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text('KASIR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF10B981))),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text('$staffName • $storeName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
