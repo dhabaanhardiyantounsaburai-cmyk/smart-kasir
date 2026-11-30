@@ -1129,38 +1129,32 @@ class _ProductManagementViewState extends State<ProductManagementView> {
 
                 if (docs.isEmpty) return const Center(child: Text('Barang tidak ditemukan.'));
 
-                return ListView.builder(
+                return ListView.separated(
                   itemCount: docs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, i) {
                     final d = docs[i].data() as Map<String, dynamic>;
                     final stock = d['stock'] ?? 0;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: ListTile(
-                        leading: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: stock > 0 ? Colors.indigo.withOpacity(0.1) : Colors.red.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(10),
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      subtitle: Text('Rp ${(d['price'] ?? 0).toInt()}  |  Stok: $stock unit',
+                          style: TextStyle(color: stock <= 0 ? Colors.red : Colors.grey.shade700, fontWeight: FontWeight.w500)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_rounded, size: 20, color: Colors.blue),
+                            tooltip: 'Ubah Harga/Stok',
+                            onPressed: () => _showAddOrEditDialog(docs[i]),
                           ),
-                          child: Icon(Icons.inventory_2_rounded, color: stock > 0 ? Colors.indigo : Colors.red),
-                        ),
-                        title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        subtitle: Text('Rp ${(d['price'] ?? 0).toInt()}  •  Sisa Stok: $stock unit',
-                            style: TextStyle(color: stock <= 5 ? Colors.red : Colors.grey.shade600)),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_rounded, color: Colors.blue),
-                              onPressed: () => _showAddOrEditDialog(docs[i]),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                              onPressed: () => docs[i].reference.delete(),
-                            ),
-                          ],
-                        ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
+                            tooltip: 'Hapus',
+                            onPressed: () => docs[i].reference.delete(),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -1434,47 +1428,31 @@ class _CashierViewState extends State<CashierView> {
                     docs = docs.where((d) => (d['name'] ?? '').toString().toLowerCase().contains(_searchFilter)).toList();
                   }
 
-                  if (docs.isEmpty) return const Center(child: Text('Belum ada produk tersedia.'));
+                  if (docs.isEmpty) return const Center(child: Text('Barang tidak ditemukan.'));
 
-                  return GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 180,
-                      childAspectRatio: 0.88,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
+                  return ListView.separated(
                     itemCount: docs.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, i) {
                       final d = docs[i].data() as Map<String, dynamic>;
                       final stock = d['stock'] ?? 0;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => _addToCart(docs[i].id, d['name'] ?? '', (d['price'] ?? 0).toDouble(), stock),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.grey.shade200),
-                            color: stock > 0 ? Colors.transparent : Colors.black.withOpacity(0.04),
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        subtitle: Text('Rp ${(d['price'] ?? 0).toInt()}  •  Stok: $stock',
+                            style: TextStyle(color: stock <= 0 ? Colors.red : Colors.green.shade700, fontWeight: FontWeight.w600)),
+                        trailing: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.indigo,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                           ),
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.indigo.withOpacity(0.08),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.fastfood_rounded, size: 28, color: Colors.indigo),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(d['name'] ?? '', textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              const SizedBox(height: 2),
-                              Text('Rp ${(d['price'] ?? 0).toInt()}', style: TextStyle(color: Colors.green.shade700, fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('Stok: $stock', style: TextStyle(fontSize: 11, color: stock > 0 ? Colors.grey : Colors.red)),
-                            ],
-                          ),
+                          onPressed: stock > 0 ? () => _addToCart(docs[i].id, d['name'] ?? '', (d['price'] ?? 0).toDouble(), stock) : null,
+                          child: const Text('+ Tambah', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         ),
                       );
                     },
