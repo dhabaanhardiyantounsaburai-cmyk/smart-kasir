@@ -555,59 +555,76 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Login Owner')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Container(
-            width: 400,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF151F32) : Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
+      appBar: AppBar(
+        title: const AppBrandHeaderTitle(subtitle: 'Login Owner'),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Container(
+                  width: 400,
+                  padding: const EdgeInsets.all(32),
                   decoration: BoxDecoration(
-                    color: Colors.indigo.withOpacity(0.12),
-                    shape: BoxShape.circle,
+                    color: isDark ? const Color(0xFF151F32) : Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
                   ),
-                  child: const Icon(Icons.verified_user_rounded, size: 46, color: Color(0xFF4F46E5)),
-                ),
-                const SizedBox(height: 18),
-                const Text('Portal Owner Toko', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Text(
-                  'Masuk dengan Akun Google untuk mengelola dashboard, histori, buku kas, barang, dan staff toko Anda.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 13),
-                ),
-                const SizedBox(height: 30),
-                _isLoading
-                    ? const CircularProgressIndicator()
-                    : SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFDC2626),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          icon: const Icon(Icons.g_mobiledata_rounded, size: 30),
-                          label: const Text('Lanjutkan dengan Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                          onPressed: _loginWithGoogle,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF06B6D4).withOpacity(0.25),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
                       ),
-              ],
+                      const SizedBox(height: 16),
+                      const Text('Portal Owner Toko', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Masuk dengan Akun Google untuk mengelola dashboard, histori, buku kas, barang, dan staff toko Anda.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: isDark ? Colors.grey.shade400 : Colors.grey.shade600, fontSize: 13),
+                      ),
+                      const SizedBox(height: 30),
+                      _isLoading
+                          ? const CircularProgressIndicator()
+                          : SizedBox(
+                              width: double.infinity,
+                              height: 52,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                icon: const Icon(Icons.g_mobiledata_rounded, size: 30),
+                                label: const Text('Lanjutkan dengan Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                                onPressed: _loginWithGoogle,
+                              ),
+                            ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+          const AppBrandFooterBar(),
+        ],
       ),
     );
   }
@@ -826,102 +843,119 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Login Staff')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Container(
-            width: 440,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF151F32) : Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
+      appBar: AppBar(
+        title: const AppBrandHeaderTitle(subtitle: 'Login Staff'),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Container(
+                  width: 440,
+                  padding: const EdgeInsets.all(32),
                   decoration: BoxDecoration(
-                    color: Colors.indigo.withOpacity(0.12),
-                    shape: BoxShape.circle,
+                    color: isDark ? const Color(0xFF151F32) : Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: isDark ? const Color(0xFF26334D) : Colors.grey.shade200),
                   ),
-                  child: const Icon(Icons.badge_rounded, size: 46, color: Color(0xFF4F46E5)),
-                ),
-                const SizedBox(height: 16),
-                const Text('Portal Karyawan', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Text('Masuk menggunakan Nama Toko, Username & Password', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-                const SizedBox(height: 28),
-                TextField(
-                  controller: _storeNameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Toko', prefixIcon: Icon(Icons.storefront_rounded)),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _userCtrl,
-                  decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_rounded)),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _passwordCtrl,
-                  obscureText: _obscurePassword,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_rounded),
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 26),
-                _isLoading
-                    ? const CircularProgressIndicator()
-                    : SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4F46E5),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          onPressed: _loginStaff,
-                          child: const Text('Masuk Sekarang', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                if (_debugLog.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.black45 : Colors.grey.shade900,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.info_outline, color: Colors.amber, size: 16),
-                            SizedBox(width: 6),
-                            Text('Status Validasi:', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF06B6D4).withOpacity(0.25),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(_debugLog, style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace')),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text('Portal Karyawan', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      Text('Masuk menggunakan Nama Toko, Username & Password', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+                      const SizedBox(height: 28),
+                      TextField(
+                        controller: _storeNameCtrl,
+                        decoration: const InputDecoration(labelText: 'Nama Toko', prefixIcon: Icon(Icons.storefront_rounded)),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _userCtrl,
+                        decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_rounded)),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _passwordCtrl,
+                        obscureText: _obscurePassword,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_rounded),
+                          suffixIcon: IconButton(
+                            icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
+                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                      _isLoading
+                          ? const CircularProgressIndicator()
+                          : SizedBox(
+                              width: double.infinity,
+                              height: 52,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF4F46E5),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                onPressed: _loginStaff,
+                                child: const Text('Masuk Sekarang', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                      if (_debugLog.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.black45 : Colors.grey.shade900,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.info_outline, color: Colors.amber, size: 16),
+                                  SizedBox(width: 6),
+                                  Text('Status Validasi:', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(_debugLog, style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace')),
+                            ],
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
           ),
-        ),
+          const AppBrandFooterBar(),
+        ],
       ),
     );
   }
@@ -1270,40 +1304,10 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'OWNER',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.8),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    '$storeName • ${_menuTitles[_selectedIndex]}',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF06B6D4).withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'v$kAppVersion',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
-                  ),
-                ),
-              ],
+            title: AppBrandHeaderTitle(
+              roleLabel: 'OWNER',
+              roleColor: const Color(0xFF4F46E5),
+              subtitle: '$storeName • ${_menuTitles[_selectedIndex]}',
             ),
             actions: [
               // Lonceng Notifikasi Real-Time + Badge Barang Menggantung
@@ -1377,14 +1381,30 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                           decoration: const BoxDecoration(
                             gradient: LinearGradient(colors: [Color(0xFF0A1632), Color(0xFF0891B2)]),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              const Text('SMART KASIR • OWNER', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 4),
-                              Text(storeName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 4),
-                              const Text('Versi v$kAppVersion • Develop By RYU Studio', style: TextStyle(color: Color(0xFF67E8F9), fontSize: 11, fontWeight: FontWeight.w600)),
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('SMART KASIR', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                                    Text(storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 2),
+                                    const Text('v$kAppVersion • Develop By RYU Studio', style: TextStyle(color: Color(0xFF67E8F9), fontSize: 10.5, fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1464,7 +1484,14 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                     ),
                   ),
                 ),
-              Expanded(child: screens[_selectedIndex]),
+              Expanded(
+                child: Column(
+                  children: [
+                    Expanded(child: screens[_selectedIndex]),
+                    const AppBrandFooterBar(),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -1694,33 +1721,10 @@ class AdminSingleMenuScreen extends StatelessWidget {
       isDarkMode: isDarkMode,
       builder: (onLogout) => Scaffold(
         appBar: AppBar(
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text('ADMIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5))),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text('$staffName • $storeName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF06B6D4).withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  'v$kAppVersion',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
-                ),
-              ),
-            ],
+          title: AppBrandHeaderTitle(
+            roleLabel: 'ADMIN',
+            roleColor: const Color(0xFF4F46E5),
+            subtitle: '$staffName • $storeName',
           ),
           actions: [
             IconButton(
@@ -1735,7 +1739,12 @@ class AdminSingleMenuScreen extends StatelessWidget {
             const SizedBox(width: 8),
           ],
         ),
-        body: ProductManagementView(ownerId: ownerId),
+        body: Column(
+          children: [
+            Expanded(child: ProductManagementView(ownerId: ownerId)),
+            const AppBrandFooterBar(),
+          ],
+        ),
       ),
     );
   }
@@ -1783,33 +1792,10 @@ class KasirSingleMenuScreen extends StatelessWidget {
 
           return Scaffold(
             appBar: AppBar(
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Text('KASIR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF10B981))),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text('$staffName • $liveStoreName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF06B6D4).withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'v$kAppVersion',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
-                    ),
-                  ),
-                ],
+              title: AppBrandHeaderTitle(
+                roleLabel: 'KASIR',
+                roleColor: const Color(0xFF10B981),
+                subtitle: '$staffName • $liveStoreName',
               ),
               actions: [
                 IconButton(
@@ -1824,17 +1810,171 @@ class KasirSingleMenuScreen extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
             ),
-            body: CashierView(
-              ownerId: ownerId,
-              storeName: liveStoreName,
-              storeAddress: storeAddress,
-              storePhone: storePhone,
-              logoBase64: logoBase64,
-              logoUrl: logoUrl,
-              cashierName: staffName,
+            body: Column(
+              children: [
+                Expanded(
+                  child: CashierView(
+                    ownerId: ownerId,
+                    storeName: liveStoreName,
+                    storeAddress: storeAddress,
+                    storePhone: storePhone,
+                    logoBase64: logoBase64,
+                    logoUrl: logoUrl,
+                    cashierName: staffName,
+                  ),
+                ),
+                const AppBrandFooterBar(),
+              ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+// ==========================================
+// KOMPONEN BRANDING GLOBAL (HEADER & FOOTER SMART KASIR)
+// ==========================================
+class AppBrandHeaderTitle extends StatelessWidget {
+  final String? roleLabel;
+  final Color? roleColor;
+  final String subtitle;
+
+  const AppBrandHeaderTitle({
+    Key? key,
+    this.roleLabel,
+    this.roleColor,
+    required this.subtitle,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: const Color(0xFF06B6D4).withOpacity(0.4),
+              width: 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'SMART KASIR',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  if (roleLabel != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: (roleColor ?? const Color(0xFF4F46E5)).withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        roleLabel!,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: roleColor ?? const Color(0xFF4F46E5),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF06B6D4).withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'v$kAppVersion',
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0891B2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                subtitle,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class AppBrandFooterBar extends StatelessWidget {
+  const AppBrandFooterBar({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF10192B) : Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade200,
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: Image.asset('assets/images/logo.png', width: 18, height: 18, fit: BoxFit.cover),
+          ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              'SMART KASIR • Develop By RYU Studio • v$kAppVersion',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.grey.shade400 : const Color(0xFF475569),
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
