@@ -1,11 +1,12 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String kAppVersion = '1.2.1';
+const String kAppVersion = '1.2.2';
 
 /// Buka layar scanner kamera (Android & Web) dan kembalikan kode barcode yang terbaca
 Future<String?> showCameraBarcodeScanner(BuildContext context) async {
@@ -217,9 +218,38 @@ Future<void> saveToGlobalCatalog(String barcode, String name) async {
   } catch (_) {}
 }
 
-/// Cek apakah ada versi APK terbaru di Firestore (app_config/android_release)
+/// Cek apakah ada versi terbaru di Firestore (app_config/android_release)
+/// - Di Web: tidak pernah memunculkan pop-up download APK (Web otomatis update saat refresh).
+/// - Di Android: menampilkan pop-up update dengan status progres unduhan yang jelas.
 Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage = false}) async {
   try {
+    // Versi Web tidak perlu download APK — cukup refresh halaman browser!
+    if (kIsWeb) {
+      if (!showUpToDateMessage) return;
+      final doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
+      final latestVersion = doc.exists
+          ? (doc.data()?['latestVersion'] ?? kAppVersion).toString().trim()
+          : kAppVersion;
+      if (!context.mounted) return;
+      if (latestVersion != kAppVersion) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Versi Web baru (v$latestVersion) tersedia! Silakan Refresh browser (F5 / muat ulang) untuk memperbarui.'),
+            backgroundColor: const Color(0xFF0891B2),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Versi Web sudah yang terbaru (v$kAppVersion)'),
+            backgroundColor: Color(0xFF10B981),
+          ),
+        );
+      }
+      return;
+    }
+
     final doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
     if (!doc.exists) {
       if (showUpToDateMessage && context.mounted) {
@@ -238,44 +268,148 @@ Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage =
     if (latestVersion != kAppVersion && downloadUrl.isNotEmpty && context.mounted) {
       showDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.system_update_rounded, color: Color(0xFF4F46E5)),
-              const SizedBox(width: 8),
-              Text('Update Tersedia (v$latestVersion)'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Versi saat ini: v$kAppVersion'),
-              const SizedBox(height: 10),
-              Text(notes, style: const TextStyle(fontSize: 13)),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nanti')),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4F46E5), foregroundColor: Colors.white),
-              icon: const Icon(Icons.download_rounded, size: 18),
-              label: const Text('Update Sekarang'),
-              onPressed: () async {
-                Navigator.pop(ctx);
-                final uri = Uri.parse(downloadUrl);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              },
-            ),
-          ],
-        ),
+        barrierDismissible: false,
+        builder: (ctx) {
+          // 0 = siap update, 1 = sedang memulai unduhan, 2 = unduhan berjalan, 3 = gagal
+          int step = 0;
+          String statusMsg = '';
+
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                title: Row(
+                  children: [
+                    Icon(
+                      step == 2
+                          ? Icons.check_circle_rounded
+                          : step == 3
+                              ? Icons.error_outline_rounded
+                              : Icons.system_update_rounded,
+                      color: step == 2
+                          ? const Color(0xFF10B981)
+                          : step == 3
+                              ? Colors.redAccent
+                              : const Color(0xFF4F46E5),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        step == 0
+                            ? 'Update Tersedia (v$latestVersion)'
+                            : step == 1
+                                ? 'Memproses Update...'
+                                : step == 2
+                                    ? 'Unduhan Sedang Berjalan'
+                                    : 'Gagal Memulai Update',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                      ),
+                    ),
+                  ],
+                ),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (step == 0) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF06B6D4).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Versi saat ini: v$kAppVersion  →  Baru: v$latestVersion',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Color(0xFF0891B2)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(notes, style: const TextStyle(fontSize: 13, height: 1.4)),
+                    ] else if (step == 1) ...[
+                      const LinearProgressIndicator(color: Color(0xFF4F46E5)),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Sedang menyiapkan & memulai unduhan SMART KASIR v$latestVersion...\nMohon tunggu sebentar.',
+                        style: const TextStyle(fontSize: 13, height: 1.4),
+                      ),
+                    ] else if (step == 2) ...[
+                      const LinearProgressIndicator(value: 1.0, color: Color(0xFF10B981)),
+                      const SizedBox(height: 14),
+                      Text(
+                        'File update SMART KASIR v$latestVersion sedang diunduh di HP Anda!',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF059669)),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Langkah selanjutnya:\n'
+                        '1. Cek bar notifikasi di bagian atas HP untuk melihat progres unduhan hingga 100%.\n'
+                        '2. Setelah selesai, ketuk file APK tersebut.\n'
+                        '3. Ketuk tombol "Update / Install" (data toko tetap aman).',
+                        style: TextStyle(fontSize: 12.5, height: 1.45),
+                      ),
+                    ] else ...[
+                      Text(
+                        statusMsg.isNotEmpty ? statusMsg : 'Tidak dapat membuka link unduhan. Periksa koneksi internet Anda.',
+                        style: const TextStyle(fontSize: 13, color: Colors.redAccent),
+                      ),
+                    ],
+                  ],
+                ),
+                actions: [
+                  if (step == 0) ...[
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nanti')),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4F46E5),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Update Sekarang'),
+                      onPressed: () async {
+                        setDialogState(() => step = 1);
+                        try {
+                          final uri = Uri.parse(downloadUrl);
+                          final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          if (launched) {
+                            setDialogState(() => step = 2);
+                          } else {
+                            setDialogState(() {
+                              step = 3;
+                              statusMsg = 'Gagal membuka browser untuk mengunduh APK.';
+                            });
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            step = 3;
+                            statusMsg = 'Error: $e';
+                          });
+                        }
+                      },
+                    ),
+                  ] else if (step == 2 || step == 3) ...[
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: step == 2 ? const Color(0xFF10B981) : const Color(0xFF0A1632),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Selesai / Tutup'),
+                    ),
+                  ],
+                ],
+              );
+            },
+          );
+        },
       );
     } else if (showUpToDateMessage && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Aplikasi sudah versi terbaru (v$kAppVersion)')),
+        const SnackBar(
+          content: Text('Aplikasi sudah versi terbaru (v$kAppVersion)'),
+          backgroundColor: Color(0xFF10B981),
+        ),
       );
     }
   } catch (_) {}
