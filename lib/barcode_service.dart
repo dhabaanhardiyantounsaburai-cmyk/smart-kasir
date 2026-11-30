@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String kAppVersion = '1.0.0';
+const String kAppVersion = '1.0.1';
 
 /// Buka layar scanner kamera (Android & Web) dan kembalikan kode barcode yang terbaca
 Future<String?> showCameraBarcodeScanner(BuildContext context) async {
@@ -105,14 +105,77 @@ class _BarcodeScannerScreenState extends State<_BarcodeScannerScreen> {
   }
 }
 
-/// Pencarian nama produk otomatis 2 lapis:
-/// 1) Katalog Bersama Smart Kasir (Firestore: global_catalog)
-/// 2) Database Produk Global Gratis (Open Food Facts)
+/// Helper untuk query keluarga Open*Facts (Food, Beauty, Products, PetFood)
+Future<String?> _queryOpenFacts(String host, String barcode) async {
+  try {
+    final uri = Uri.parse(
+      'https://$host/api/v2/product/$barcode.json?fields=product_name,product_name_id,brands,quantity',
+    );
+    final resp = await http.get(
+      uri,
+      headers: {'User-Agent': 'SmartKasirApp/1.0 (Android; Kelontong POS)'},
+    ).timeout(const Duration(seconds: 5));
+
+    if (resp.statusCode == 200) {
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (json['status'] == 1 && json['product'] is Map) {
+        final product = json['product'] as Map<String, dynamic>;
+        final nameId = (product['product_name_id'] ?? '').toString().trim();
+        final nameGlobal = (product['product_name'] ?? '').toString().trim();
+        final pName = nameId.isNotEmpty ? nameId : nameGlobal;
+        final brand = (product['brands'] ?? '').toString().trim();
+        final qty = (product['quantity'] ?? '').toString().trim();
+
+        if (pName.isNotEmpty) {
+          String result = pName;
+          if (brand.isNotEmpty && !result.toLowerCase().contains(brand.toLowerCase())) {
+            result = '$brand $result';
+          }
+          if (qty.isNotEmpty && !result.toLowerCase().contains(qty.toLowerCase())) {
+            result = '$result ($qty)';
+          }
+          return result;
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// Helper untuk query UPCitemdb (Database EAN/UPC umum: barang rumah tangga, minuman, ATK, dll)
+Future<String?> _queryUpcItemDb(String barcode) async {
+  try {
+    final uri = Uri.parse('https://api.upcitemdb.com/prod/trial/lookup?upc=$barcode');
+    final resp = await http.get(
+      uri,
+      headers: {'Accept': 'application/json'},
+    ).timeout(const Duration(seconds: 5));
+
+    if (resp.statusCode == 200) {
+      final json = jsonDecode(resp.body) as Map<String, dynamic>;
+      final items = json['items'] as List<dynamic>?;
+      if (items != null && items.isNotEmpty) {
+        final first = items.first as Map<String, dynamic>;
+        final title = (first['title'] ?? '').toString().trim();
+        if (title.isNotEmpty) return title;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// Pencarian nama produk otomatis 6 LAPIS (Paralel & Cepat!):
+/// 1) Katalog Bersama Smart Kasir (Firestore global_catalog)
+/// 2) Open Food Facts Indonesia (Makanan, Minuman, Snack, Bumbu)
+/// 3) Open Beauty Facts (Sabun, Shampo, Pasta Gigi, Skincare)
+/// 4) Open Products Facts (Deterjen, Tisu, Rumah Tangga, ATK)
+/// 5) Open Pet Food Facts (Pakan Kucing/Hewan di Kelontong)
+/// 6) UPCitemdb (Database EAN-13/UPC Umum Internasional)
 Future<String?> lookupProductByBarcode(String barcode) async {
   final code = barcode.trim();
   if (code.isEmpty) return null;
 
-  // Lapis 1: Katalog Bersama Smart Kasir
+  // Lapis 1: Katalog Bersama Smart Kasir (tercepat)
   try {
     final doc = await FirebaseFirestore.instance.collection('global_catalog').doc(code).get();
     if (doc.exists) {
@@ -121,30 +184,27 @@ Future<String?> lookupProductByBarcode(String barcode) async {
     }
   } catch (_) {}
 
-  // Lapis 2: Open Food Facts API (Gratis)
-  try {
-    final uri = Uri.parse('https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,brands');
-    final resp = await http.get(uri).timeout(const Duration(seconds: 5));
-    if (resp.statusCode == 200) {
-      final json = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (json['status'] == 1 && json['product'] is Map) {
-        final product = json['product'] as Map<String, dynamic>;
-        final pName = (product['product_name'] ?? '').toString().trim();
-        final brand = (product['brands'] ?? '').toString().trim();
-        if (pName.isNotEmpty) {
-          if (brand.isNotEmpty && !pName.toLowerCase().contains(brand.toLowerCase())) {
-            return '$brand $pName';
-          }
-          return pName;
-        }
-      }
+  // Lapis 2-6: Cari paralel di 5 database global sekaligus agar cepat (~1-2 detik)
+  final results = await Future.wait<String?>([
+    _queryOpenFacts('id.openfoodfacts.org', code),
+    _queryOpenFacts('world.openbeautyfacts.org', code),
+    _queryOpenFacts('world.openproductsfacts.org', code),
+    _queryOpenFacts('world.openpetfoodfacts.org', code),
+    _queryUpcItemDb(code),
+  ]);
+
+  for (final found in results) {
+    if (found != null && found.trim().isNotEmpty) {
+      // Otomatis simpan ke Katalog Bersama Smart Kasir biar scan berikutnya instan!
+      saveToGlobalCatalog(code, found.trim());
+      return found.trim();
     }
-  } catch (_) {}
+  }
 
   return null;
 }
 
-/// Simpan barcode & nama produk ke Katalog Bersama Smart Kasir agar toko lain/scan berikutnya otomatis terisi
+/// Simpan barcode & nama produk ke Katalog Bersama Smart Kasir
 Future<void> saveToGlobalCatalog(String barcode, String name) async {
   final code = barcode.trim();
   final cleanName = name.trim();
