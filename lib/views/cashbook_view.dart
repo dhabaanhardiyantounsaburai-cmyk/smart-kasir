@@ -55,9 +55,11 @@ class _CashbookViewState extends State<CashbookView> {
             TextField(
               controller: amountCtrl,
               keyboardType: TextInputType.number,
+              inputFormatters: [ThousandsSeparatorInputFormatter()],
               decoration: const InputDecoration(
-                labelText: 'Nominal (Rp)',
-                hintText: 'Contoh: 25000',
+                labelText: 'Nominal',
+                prefixText: 'Rp ',
+                hintText: 'Contoh: 25.000',
               ),
             ),
           ],
@@ -68,7 +70,7 @@ class _CashbookViewState extends State<CashbookView> {
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444), foregroundColor: Colors.white),
             onPressed: () async {
               final title = titleCtrl.text.trim();
-              final amount = double.tryParse(amountCtrl.text.replaceAll('.', '').trim()) ?? 0;
+              final amount = parseRupiahInput(amountCtrl.text);
               if (title.isEmpty || amount <= 0) return;
 
               await FirebaseFirestore.instance

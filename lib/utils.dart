@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Format angka menjadi Rupiah bertitik setiap 3 digit (contoh: Rp 15.000)
@@ -18,6 +19,55 @@ String formatRupiah(num value) {
   return '${isNegative ? '-' : ''}Rp ${buffer.toString()}';
 }
 
+/// Format angka polos bertitik setiap 3 digit tanpa "Rp " (contoh: 15.000)
+String formatRibuan(num value) {
+  final intVal = value.round();
+  final str = intVal.abs().toString();
+  final buffer = StringBuffer();
+  for (int i = 0; i < str.length; i++) {
+    if (i > 0 && (str.length - i) % 3 == 0) {
+      buffer.write('.');
+    }
+    buffer.write(str[i]);
+  }
+  return buffer.toString();
+}
+
+/// Parse string input bertitik (misal "15.000") menjadi double (15000.0)
+double parseRupiahInput(String text) {
+  final cleaned = text.replaceAll('.', '').replaceAll(',', '').replaceAll(' ', '').trim();
+  return double.tryParse(cleaned) ?? 0;
+}
+
+/// TextInputFormatter untuk otomatis menambah titik setiap 3 digit saat mengetik angka
+class ThousandsSeparatorInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digitsOnly.isEmpty) {
+      return const TextEditingValue(text: '', selection: TextSelection.collapsed(offset: 0));
+    }
+
+    // Hilangkan nol di depan kecuali angka 0 tunggal
+    final normalized = digitsOnly.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final buffer = StringBuffer();
+    for (int i = 0; i < normalized.length; i++) {
+      if (i > 0 && (normalized.length - i) % 3 == 0) {
+        buffer.write('.');
+      }
+      buffer.write(normalized[i]);
+    }
+    final formatted = buffer.toString();
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
 /// Format jumlah barang: hilangkan .0 jika bilangan bulat, tampilkan desimal rapi jika pecahan (Kg/Liter)
 String formatQty(num value) {
   if (value == value.roundToDouble()) {
@@ -31,6 +81,30 @@ String formatQty(num value) {
     s = s.substring(0, s.length - 1);
   }
   return s;
+}
+
+/// Format tampilan stok secara cerdas (contoh: "8 Pak 2 Pcs", "10 Pak", "50 Kg")
+String formatStockDisplay({
+  required num stock,
+  required String unit,
+  String packUnit = '',
+  num packQty = 0,
+}) {
+  if (packUnit.isNotEmpty && packQty > 1 && !isFractionalUnit(unit)) {
+    final totalInt = stock.round();
+    if (totalInt <= 0) return '0 $unit';
+    final pQty = packQty.toInt();
+    final packs = totalInt ~/ pQty;
+    final rem = totalInt % pQty;
+    if (packs > 0 && rem > 0) {
+      return '$packs $packUnit $rem $unit';
+    } else if (packs > 0) {
+      return '$packs $packUnit';
+    } else {
+      return '$rem $unit';
+    }
+  }
+  return '${formatQty(stock)} $unit';
 }
 
 bool isFractionalUnit(String unit) {
@@ -220,7 +294,6 @@ void showReceiptDialog({
                     _dashedDivider(),
                     const SizedBox(height: 8),
 
-                    // Daftar Barang
                     ...items.map((item) {
                       final name = (item['name'] ?? '').toString();
                       final qty = (item['qty'] ?? 0) as num;

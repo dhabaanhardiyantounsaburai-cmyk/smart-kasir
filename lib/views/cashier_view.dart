@@ -218,14 +218,14 @@ class _CashierViewState extends State<CashierView> {
   void _openPaymentDialog() {
     if (_cart.isEmpty) return;
 
-    final cashCtrl = TextEditingController(text: _totalPrice.round().toString());
+    final cashCtrl = TextEditingController(text: formatRibuan(_totalPrice));
     final total = _totalPrice;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final cash = double.tryParse(cashCtrl.text.replaceAll('.', '').trim()) ?? 0;
+          final cash = parseRupiahInput(cashCtrl.text);
           final change = cash - total;
 
           return AlertDialog(
@@ -259,8 +259,10 @@ class _CashierViewState extends State<CashierView> {
                   TextField(
                     controller: cashCtrl,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsSeparatorInputFormatter()],
                     decoration: const InputDecoration(
-                      labelText: 'Uang Diterima (Rp)',
+                      labelText: 'Uang Diterima',
+                      prefixText: 'Rp ',
                       prefixIcon: Icon(Icons.payments_rounded),
                     ),
                     onChanged: (_) => setDialogState(() {}),
@@ -273,7 +275,7 @@ class _CashierViewState extends State<CashierView> {
                       ActionChip(
                         label: const Text('Uang Pas'),
                         onPressed: () {
-                          cashCtrl.text = total.round().toString();
+                          cashCtrl.text = formatRibuan(total);
                           setDialogState(() {});
                         },
                       ),
@@ -282,7 +284,7 @@ class _CashierViewState extends State<CashierView> {
                           ActionChip(
                             label: Text(formatRupiah(nominal)),
                             onPressed: () {
-                              cashCtrl.text = nominal.toString();
+                              cashCtrl.text = formatRibuan(nominal);
                               setDialogState(() {});
                             },
                           ),
@@ -589,19 +591,27 @@ class _CashierViewState extends State<CashierView> {
                       final price = (d['price'] ?? 0).toDouble();
                       final costPrice = (d['costPrice'] ?? 0).toDouble();
                       final unit = (d['unit'] ?? 'Pcs').toString();
+                      final packUnit = (d['packUnit'] ?? 'Pak').toString();
                       final packQty = (d['packQty'] ?? 0).toDouble();
                       final packSellPrice = (d['packSellPrice'] ?? 0).toDouble();
                       final packBuyPrice = (d['packBuyPrice'] ?? 0).toDouble();
                       final fractional = isFractionalUnit(unit);
+                      final effectivePackUnit = packUnit.isNotEmpty ? packUnit : 'Dus';
+                      final stockLabel = formatStockDisplay(
+                        stock: stock,
+                        unit: unit,
+                        packUnit: packQty > 1 ? effectivePackUnit : '',
+                        packQty: packQty,
+                      );
 
                       return ListTile(
                         dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                         subtitle: Text(
-                          '${formatRupiah(price)}/$unit  •  Stok: ${formatQty(stock)} $unit',
+                          '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? '  •  ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''}  •  Stok: $stockLabel',
                           style: TextStyle(
-                            color: stock <= 0 ? Colors.red : const Color(0xFF059669),
+                            color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
                             fontWeight: FontWeight.w600,
                             fontSize: 12,
                           ),
@@ -609,18 +619,18 @@ class _CashierViewState extends State<CashierView> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (packSellPrice > 0 && packQty > 0 && stock >= packQty) ...[
+                            if (packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
                               OutlinedButton(
                                 style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                   minimumSize: Size.zero,
                                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                 ),
                                 onPressed: () => _addToCart(
                                   productId: docs[i].id,
-                                  name: '${d['name']} (1 Dus)',
-                                  unit: 'Dus',
+                                  name: '${d['name']} (1 $effectivePackUnit)',
+                                  unit: effectivePackUnit,
                                   price: packSellPrice,
                                   costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
                                   qtyToAdd: 1,
@@ -628,7 +638,7 @@ class _CashierViewState extends State<CashierView> {
                                   maxStock: stock,
                                   suffixKey: 'pack',
                                 ),
-                                child: const Text('+ Dus', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                child: Text('+ $effectivePackUnit', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                               ),
                               const SizedBox(width: 6),
                             ],
@@ -668,7 +678,7 @@ class _CashierViewState extends State<CashierView> {
                                     }
                                   : null,
                               child: Text(
-                                fractional ? '+ Takar' : '+ Tambah',
+                                fractional ? '+ Takar' : '+ $unit',
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                               ),
                             ),

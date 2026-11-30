@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils.dart';
 
@@ -391,11 +393,387 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       onPressed: _isSaving ? null : _save,
                     ),
                   ),
+                  const SizedBox(height: 36),
+                  const Divider(),
+                  const SizedBox(height: 16),
+
+                  // ==========================================
+                  // ZONA BAHAYA: RESET DATA (KHUSUS OWNER)
+                  // ==========================================
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFEF4444).withOpacity(0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.shield_outlined, color: Color(0xFFEF4444), size: 22),
+                            SizedBox(width: 8),
+                            Text(
+                              'Zona Bahaya • Reset Data (Khusus Owner)',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFFEF4444)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tindakan reset bersifat permanen dan memerlukan verifikasi ulang akun Gmail Owner + kode keamanan 6-digit.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        const SizedBox(height: 16),
+                        _resetActionTile(
+                          title: 'Reset Semua Stok Barang',
+                          subtitle: 'Mengubah semua stok produk menjadi 0 (nama & harga barang tetap tersimpan).',
+                          buttonText: 'Reset Stok',
+                          onPressed: () => _openSecureResetDialog(
+                            resetType: 'stock',
+                            title: 'Reset Semua Stok Barang',
+                            description: 'Semua stok barang akan diubah menjadi 0. Daftar nama & harga barang tidak dihapus.',
+                          ),
+                        ),
+                        const Divider(height: 20),
+                        _resetActionTile(
+                          title: 'Reset Semua Keuangan',
+                          subtitle: 'Menghapus seluruh histori transaksi penjualan dan catatan pengeluaran buku kas.',
+                          buttonText: 'Reset Keuangan',
+                          onPressed: () => _openSecureResetDialog(
+                            resetType: 'finance',
+                            title: 'Reset Semua Keuangan',
+                            description: 'Seluruh histori transaksi dan catatan pengeluaran akan dihapus permanen.',
+                          ),
+                        ),
+                        const Divider(height: 20),
+                        _resetActionTile(
+                          title: 'Reset All (Semua Data Toko)',
+                          subtitle: 'Menghapus permanen seluruh barang, transaksi, buku kas, dan akun staff.',
+                          buttonText: 'Reset All',
+                          isSevere: true,
+                          onPressed: () => _openSecureResetDialog(
+                            resetType: 'all',
+                            title: 'Reset Semua Data (Reset All)',
+                            description: 'PERINGATAN: Semua barang, stok, histori transaksi, pengeluaran, dan akun staff akan dihapus permanen!',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _resetActionTile({
+    required String title,
+    required String subtitle,
+    required String buttonText,
+    required VoidCallback onPressed,
+    bool isSevere = false,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        isSevere
+            ? ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: onPressed,
+                child: Text(buttonText, style: const TextStyle(fontWeight: FontWeight.bold)),
+              )
+            : OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFEF4444),
+                  side: const BorderSide(color: Color(0xFFEF4444)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: onPressed,
+                child: Text(buttonText, style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+      ],
+    );
+  }
+
+  void _openSecureResetDialog({
+    required String resetType,
+    required String title,
+    required String description,
+  }) {
+    final ownerEmail = FirebaseAuth.instance.currentUser?.email ?? 'Gmail Owner';
+    final otpCode = (100000 + Random().nextInt(900000)).toString();
+    final otpInputCtrl = TextEditingController();
+
+    bool isGoogleVerified = false;
+    bool isVerifying = false;
+    bool isExecuting = false;
+    String errorMsg = '';
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final isCodeMatched = otpInputCtrl.text.trim() == otpCode;
+
+          Future<void> verifyGmailOwner() async {
+            setDialogState(() {
+              isVerifying = true;
+              errorMsg = '';
+            });
+            try {
+              final user = FirebaseAuth.instance.currentUser;
+              if (user == null) {
+                throw 'Sesi Owner tidak ditemukan. Silakan login ulang.';
+              }
+              final googleProvider = GoogleAuthProvider();
+              if (user.email != null) {
+                googleProvider.setCustomParameters({'login_hint': user.email!});
+              }
+              await user.reauthenticateWithPopup(googleProvider);
+              setDialogState(() {
+                isGoogleVerified = true;
+                isVerifying = false;
+              });
+            } catch (e) {
+              setDialogState(() {
+                isVerifying = false;
+                errorMsg = 'Verifikasi Gmail gagal: $e';
+              });
+            }
+          }
+
+          Future<void> executeReset() async {
+            setDialogState(() {
+              isExecuting = true;
+              errorMsg = '';
+            });
+            try {
+              final storeRef = FirebaseFirestore.instance.collection('stores').doc(widget.ownerId);
+
+              Future<void> deleteCollection(String colName) async {
+                final snap = await storeRef.collection(colName).get();
+                WriteBatch batch = FirebaseFirestore.instance.batch();
+                int count = 0;
+                for (final doc in snap.docs) {
+                  batch.delete(doc.reference);
+                  count++;
+                  if (count >= 400) {
+                    await batch.commit();
+                    batch = FirebaseFirestore.instance.batch();
+                    count = 0;
+                  }
+                }
+                if (count > 0) await batch.commit();
+              }
+
+              if (resetType == 'stock') {
+                final snap = await storeRef.collection('products').get();
+                WriteBatch batch = FirebaseFirestore.instance.batch();
+                int count = 0;
+                for (final doc in snap.docs) {
+                  batch.update(doc.reference, {'stock': 0});
+                  count++;
+                  if (count >= 400) {
+                    await batch.commit();
+                    batch = FirebaseFirestore.instance.batch();
+                    count = 0;
+                  }
+                }
+                if (count > 0) await batch.commit();
+              } else if (resetType == 'finance') {
+                await deleteCollection('transactions');
+                await deleteCollection('expenses');
+              } else if (resetType == 'all') {
+                await deleteCollection('products');
+                await deleteCollection('transactions');
+                await deleteCollection('expenses');
+                await deleteCollection('staffs');
+              }
+
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('$title berhasil dilakukan!'),
+                    backgroundColor: const Color(0xFF10B981),
+                  ),
+                );
+              }
+            } catch (e) {
+              setDialogState(() {
+                isExecuting = false;
+                errorMsg = 'Gagal melakukan reset: $e';
+              });
+            }
+          }
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Row(
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: Color(0xFFEF4444)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(description, style: const TextStyle(fontSize: 13)),
+                    const SizedBox(height: 16),
+
+                    // LANGKAH 1: VERIFIKASI ULANG GMAIL OWNER
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isGoogleVerified
+                            ? const Color(0xFF10B981).withOpacity(0.1)
+                            : Colors.indigo.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isGoogleVerified
+                              ? const Color(0xFF10B981).withOpacity(0.4)
+                              : Colors.indigo.withOpacity(0.25),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Langkah 1: Verifikasi Akun Gmail Owner',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: isGoogleVerified ? const Color(0xFF059669) : const Color(0xFF4F46E5),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (isGoogleVerified)
+                            Row(
+                              children: [
+                                const Icon(Icons.verified_rounded, color: Color(0xFF10B981), size: 18),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Terverifikasi: $ownerEmail',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            Text('Email Owner: $ownerEmail', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFDC2626),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                ),
+                                icon: isVerifying
+                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Icon(Icons.g_mobiledata_rounded, size: 24),
+                                label: Text(isVerifying ? 'Memverifikasi...' : 'Verifikasi Akun Gmail Sekarang'),
+                                onPressed: isVerifying ? null : verifyGmailOwner,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    // LANGKAH 2: KODE KONFIRMASI 6-DIGIT
+                    if (isGoogleVerified) ...[
+                      const SizedBox(height: 16),
+                      const Text('Langkah 2: Masukkan Kode Konfirmasi 6-Digit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Center(
+                          child: Text(
+                            otpCode,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 6,
+                              color: Color(0xFFD97706),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: otpInputCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          labelText: 'Ketik ulang kode 6-digit di atas',
+                          counterText: '',
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                    ],
+
+                    if (errorMsg.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(errorMsg, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isExecuting ? null : () => Navigator.pop(ctx),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: (isGoogleVerified && isCodeMatched && !isExecuting) ? executeReset : null,
+                child: isExecuting
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Konfirmasi Reset', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

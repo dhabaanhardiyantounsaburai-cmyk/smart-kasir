@@ -422,6 +422,14 @@ class OwnerDashboardHomeView extends StatelessWidget {
                   final stock = (d['stock'] ?? 0) as num;
                   final price = (d['price'] ?? 0) as num;
                   final unit = (d['unit'] ?? 'Pcs').toString();
+                  final packUnit = (d['packUnit'] ?? '').toString();
+                  final packQty = (d['packQty'] ?? 0) as num;
+                  final stockStr = formatStockDisplay(
+                    stock: stock,
+                    unit: unit,
+                    packUnit: packUnit,
+                    packQty: packQty,
+                  );
                   return ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -434,7 +442,7 @@ class OwnerDashboardHomeView extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        'Sisa ${formatQty(stock)} $unit',
+                        'Sisa $stockStr',
                         style: const TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold, fontSize: 12),
                       ),
                     ),
