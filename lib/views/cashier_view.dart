@@ -702,8 +702,84 @@ class _CashierViewState extends State<CashierView> {
     );
   }
 
+  /// Dialog input jumlah beli manual (bisa ketik angka langsung, misal 10, 25, 1.5)
+  void _showEditQtyDialog(int index) {
+    final item = _cart[index];
+    final fractional = isFractionalUnit(item.unit);
+    final qtyCtrl = TextEditingController(text: formatQty(item.qty));
+
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          'Jumlah Beli • ${item.name}',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: qtyCtrl,
+              autofocus: true,
+              keyboardType: fractional
+                  ? const TextInputType.numberWithOptions(decimal: true)
+                  : TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Masukkan Jumlah (${item.unit})',
+                hintText: fractional ? 'Contoh: 0.5 atau 2.5' : 'Contoh: 5 atau 12',
+                suffixText: item.unit,
+              ),
+              onSubmitted: (_) => _applyManualQty(c, index, qtyCtrl.text),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Stok tersedia: ${formatQty(item.maxStock / item.stockPerQty)} ${item.unit}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4F46E5),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => _applyManualQty(c, index, qtyCtrl.text),
+            child: const Text('Simpan Jumlah'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _applyManualQty(BuildContext dialogCtx, int index, String raw) {
+    final item = _cart[index];
+    final parsed = double.tryParse(raw.replaceAll(',', '.').trim()) ?? 0;
+    if (parsed <= 0) {
+      Navigator.pop(dialogCtx);
+      setState(() => _cart.removeAt(index));
+      return;
+    }
+    final usedOther = _usedStockForProduct(item.productId) - item.stockToDeduct;
+    if (usedOther + (parsed * item.stockPerQty) > item.maxStock + 0.0001) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Jumlah melebihi stok yang tersedia!'), backgroundColor: Colors.orange),
+      );
+      return;
+    }
+    Navigator.pop(dialogCtx);
+    setState(() => item.qty = parsed);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final prodRef = FirebaseFirestore.instance
         .collection('stores')
         .doc(widget.ownerId)
@@ -711,364 +787,130 @@ class _CashierViewState extends State<CashierView> {
         .orderBy('name')
         .snapshots();
 
-    final isMobile = MediaQuery.of(context).size.width < 820;
-
-    final cartPanel = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
-                    const SizedBox(width: 8),
-                    Text('Keranjang ($_totalLineItems)', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                if (_cart.isNotEmpty)
-                  TextButton.icon(
-                    icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
-                    label: const Text('Kosongkan', style: TextStyle(color: Colors.redAccent)),
-                    onPressed: () => setState(() => _cart.clear()),
-                  ),
-              ],
-            ),
-            const Divider(),
-            Expanded(
-              child: _cart.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.shopping_cart_outlined, size: 46, color: Colors.grey.shade400),
-                          const SizedBox(height: 8),
-                          Text('Cari & tambah barang untuk transaksi', style: TextStyle(color: Colors.grey.shade500)),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: _cart.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final item = _cart[i];
-                        final fractional = isFractionalUnit(item.unit);
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8.0),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${formatRupiah(item.price)} × ${formatQty(item.qty)} ${item.unit} = ${formatRupiah(item.subTotal)}',
-                                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
-                                    onPressed: () {
-                                      setState(() {
-                                        final step = fractional ? 0.25 : 1.0;
-                                        if (item.qty > step + 0.001) {
-                                          item.qty -= step;
-                                        } else {
-                                          _cart.removeAt(i);
-                                        }
-                                      });
-                                    },
-                                  ),
-                                  Text(
-                                    '${formatQty(item.qty)} ${item.unit}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-                                    onPressed: () {
-                                      final step = fractional ? 0.25 : 1.0;
-                                      final used = _usedStockForProduct(item.productId);
-                                      if (used + (step * item.stockPerQty) <= item.maxStock + 0.0001) {
-                                        setState(() => item.qty += step);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            const Divider(thickness: 1.5),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Total Harga', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text(
-                  formatRupiah(_totalPrice),
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF10B981)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF10B981),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.payments_rounded),
-                onPressed: _cart.isEmpty ? null : _openPaymentDialog,
-                label: const Text('BAYAR SEKARANG', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final productList = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    decoration: InputDecoration(
-                      hintText: 'Cari nama barang / tembak barcode...',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _searchFilter.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _searchFilter = '');
-                              },
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    ),
-                    onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
-                    onSubmitted: (val) {
-                      if (val.trim().isNotEmpty) {
-                        _handleBarcodeScanned(val.trim());
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0EA5E9),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-                  label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () async {
-                    final scanned = await showCameraBarcodeScanner(context);
-                    if (scanned != null && scanned.isNotEmpty) {
-                      await _handleBarcodeScanned(scanned);
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Expanded(
+    return Padding(
+      padding: const EdgeInsets.all(14.0),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
               child: StreamBuilder<QuerySnapshot>(
                 stream: prodRef,
                 builder: (context, snap) {
-                  if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                  final allDocs = snap.data!.docs;
+                  final allDocs = snap.data?.docs ?? [];
+                  final filteredDocs = _searchFilter.isEmpty
+                      ? <QueryDocumentSnapshot>[]
+                      : allDocs.where((doc) {
+                          final d = doc.data() as Map<String, dynamic>;
+                          final n = (d['name'] ?? '').toString().toLowerCase();
+                          final b = (d['barcode'] ?? '').toString().toLowerCase();
+                          return n.contains(_searchFilter) || b.contains(_searchFilter);
+                        }).toList();
 
-                  // Tampilan awal bersih (clean POS): hanya tampilkan hasil saat user mengetik pencarian atau scan barcode
-                  if (_searchFilter.isEmpty) {
-                    return Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(22),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    const Color(0xFF0A1632).withOpacity(0.08),
-                                    const Color(0xFF06B6D4).withOpacity(0.14),
-                                  ],
-                                ),
-                                shape: BoxShape.circle,
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 1. BAR PENCARIAN & SCAN BARCODE
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              decoration: InputDecoration(
+                                hintText: 'Cari nama barang / tembak barcode...',
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: _searchFilter.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear_rounded, size: 18),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() => _searchFilter = '');
+                                        },
+                                      )
+                                    : null,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                               ),
-                              child: const Icon(
-                                Icons.qr_code_scanner_rounded,
-                                size: 54,
-                                color: Color(0xFF0891B2),
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            const Text(
-                              'Siap Melayani Transaksi',
-                              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Ketik nama barang di kolom pencarian di atas\natau scan barcode produk untuk masuk ke keranjang.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 13, color: Colors.grey.shade500, height: 1.45),
-                            ),
-                            const SizedBox(height: 20),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0A1632),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                              icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF22D3EE)),
-                              label: const Text('Scan Barcode Sekarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                              onPressed: () async {
-                                final scanned = await showCameraBarcodeScanner(context);
-                                if (scanned != null && scanned.isNotEmpty) {
-                                  await _handleBarcodeScanned(scanned);
+                              onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
+                              onSubmitted: (val) {
+                                if (val.trim().isNotEmpty) {
+                                  _handleBarcodeScanned(val.trim());
                                 }
                               },
                             ),
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${allDocs.length} produk siap dicari • Support Scanner USB / Bluetooth',
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-
-                  final docs = allDocs.where((doc) {
-                    final d = doc.data() as Map<String, dynamic>;
-                    final n = (d['name'] ?? '').toString().toLowerCase();
-                    final b = (d['barcode'] ?? '').toString().toLowerCase();
-                    return n.contains(_searchFilter) || b.contains(_searchFilter);
-                  }).toList();
-
-                  if (docs.isEmpty) {
-                    return const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text(
-                          'Barang tidak ditemukan.\nTekan Enter jika ini barcode barang baru.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    );
-                  }
-
-                  return ListView.separated(
-                    itemCount: docs.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, i) {
-                      final d = docs[i].data() as Map<String, dynamic>;
-                      final stock = (d['stock'] ?? 0).toDouble();
-                      final price = (d['price'] ?? 0).toDouble();
-                      final costPrice = (d['costPrice'] ?? 0).toDouble();
-                      final unit = (d['unit'] ?? 'Pcs').toString();
-                      final packUnit = (d['packUnit'] ?? 'Pak').toString();
-                      final packQty = (d['packQty'] ?? 0).toDouble();
-                      final packSellPrice = (d['packSellPrice'] ?? 0).toDouble();
-                      final packBuyPrice = (d['packBuyPrice'] ?? 0).toDouble();
-                      final fractional = isFractionalUnit(unit);
-                      final effectivePackUnit = packUnit.isNotEmpty ? packUnit : 'Dus';
-                      final stockLabel = formatStockDisplay(
-                        stock: stock,
-                        unit: unit,
-                        packUnit: packQty > 1 ? effectivePackUnit : '',
-                        packQty: packQty,
-                      );
-
-                      return ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                        title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                        subtitle: Text(
-                          '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? '  •  ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''}  •  Stok: $stockLabel',
-                          style: TextStyle(
-                            color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
                           ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
-                              OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                                onPressed: () => _addToCart(
-                                  productId: docs[i].id,
-                                  name: '${d['name']} (1 $effectivePackUnit)',
-                                  unit: effectivePackUnit,
-                                  price: packSellPrice,
-                                  costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
-                                  qtyToAdd: 1,
-                                  stockPerQty: packQty,
-                                  maxStock: stock,
-                                  suffixKey: 'pack',
-                                ),
-                                child: Text('+ $effectivePackUnit', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF4F46E5),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: stock > 0
-                                  ? () {
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0EA5E9),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                            label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
+                            onPressed: () async {
+                              final scanned = await showCameraBarcodeScanner(context);
+                              if (scanned != null && scanned.isNotEmpty) {
+                                await _handleBarcodeScanned(scanned);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+
+                      // 2. HASIL PENCARIAN INSTAN (HANYA MUNCUL SAAT USER MENGETIK)
+                      if (_searchFilter.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.45)),
+                          ),
+                          child: filteredDocs.isEmpty
+                              ? const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Center(
+                                    child: Text(
+                                      'Barang tidak ditemukan. Tekan Enter jika ini barcode barang baru.',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: filteredDocs.length,
+                                  separatorBuilder: (_, __) => const Divider(height: 1),
+                                  itemBuilder: (context, i) {
+                                    final doc = filteredDocs[i];
+                                    final d = doc.data() as Map<String, dynamic>;
+                                    final stock = (d['stock'] ?? 0).toDouble();
+                                    final price = (d['price'] ?? 0).toDouble();
+                                    final costPrice = (d['costPrice'] ?? 0).toDouble();
+                                    final unit = (d['unit'] ?? 'Pcs').toString();
+                                    final packUnit = (d['packUnit'] ?? 'Pak').toString();
+                                    final packQty = (d['packQty'] ?? 0).toDouble();
+                                    final packSellPrice = (d['packSellPrice'] ?? 0).toDouble();
+                                    final packBuyPrice = (d['packBuyPrice'] ?? 0).toDouble();
+                                    final fractional = isFractionalUnit(unit);
+                                    final effectivePackUnit = packUnit.isNotEmpty ? packUnit : 'Dus';
+                                    final stockLabel = formatStockDisplay(
+                                      stock: stock,
+                                      unit: unit,
+                                      packUnit: packQty > 1 ? effectivePackUnit : '',
+                                      packQty: packQty,
+                                    );
+
+                                    void addRetail() {
+                                      if (stock <= 0) return;
+                                      _searchCtrl.clear();
+                                      setState(() => _searchFilter = '');
                                       if (fractional) {
                                         _showFractionalPicker(
-                                          productId: docs[i].id,
+                                          productId: doc.id,
                                           name: d['name'] ?? '',
                                           unit: unit,
                                           price: price,
@@ -1077,7 +919,7 @@ class _CashierViewState extends State<CashierView> {
                                         );
                                       } else {
                                         _addToCart(
-                                          productId: docs[i].id,
+                                          productId: doc.id,
                                           name: d['name'] ?? '',
                                           unit: unit,
                                           price: price,
@@ -1088,57 +930,271 @@ class _CashierViewState extends State<CashierView> {
                                         );
                                       }
                                     }
-                                  : null,
-                              child: Text(
-                                fractional ? '+ Takar' : '+ $unit',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          ],
+
+                                    return ListTile(
+                                      dense: true,
+                                      onTap: addRetail,
+                                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                      subtitle: Text(
+                                        '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
+                                        ),
+                                      ),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
+                                            OutlinedButton(
+                                              style: OutlinedButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                              ),
+                                              onPressed: () {
+                                                _searchCtrl.clear();
+                                                setState(() => _searchFilter = '');
+                                                _addToCart(
+                                                  productId: doc.id,
+                                                  name: '${d['name']} (1 $effectivePackUnit)',
+                                                  unit: effectivePackUnit,
+                                                  price: packSellPrice,
+                                                  costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
+                                                  qtyToAdd: 1,
+                                                  stockPerQty: packQty,
+                                                  maxStock: stock,
+                                                  suffixKey: 'pack',
+                                                );
+                                              },
+                                              child: Text('+ $effectivePackUnit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                            ),
+                                            const SizedBox(width: 6),
+                                          ],
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: const Color(0xFF4F46E5),
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                            ),
+                                            onPressed: stock > 0 ? addRetail : null,
+                                            child: Text(
+                                              fractional ? '+ Takar' : '+ $unit',
+                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
-                      );
-                    },
+                      ],
+
+                      const SizedBox(height: 12),
+
+                      // 3. HEADER DAFTAR BELANJA
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Daftar Belanja ($_totalLineItems item)',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                          if (_cart.isNotEmpty)
+                            TextButton.icon(
+                              icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
+                              label: const Text('Kosongkan', style: TextStyle(color: Colors.redAccent)),
+                              onPressed: () => setState(() => _cart.clear()),
+                            ),
+                        ],
+                      ),
+                      const Divider(),
+
+                      // 4. ISI DAFTAR BELANJA (BISA +/- ATAU KETIK ANGKA LANGSUNG)
+                      Expanded(
+                        child: _cart.isEmpty
+                            ? Center(
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(20),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF06B6D4).withOpacity(0.1),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(Icons.qr_code_scanner_rounded, size: 48, color: Color(0xFF0891B2)),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      const Text(
+                                        'Siap Melayani Transaksi',
+                                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'Ketik nama barang di atas atau scan barcode.\nProduk yang dipilih langsung masuk ke daftar ini.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 13, color: Colors.grey.shade500, height: 1.4),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF0A1632),
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                        ),
+                                        icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF22D3EE)),
+                                        label: const Text('Scan Barcode Sekarang', style: TextStyle(fontWeight: FontWeight.bold)),
+                                        onPressed: () async {
+                                          final scanned = await showCameraBarcodeScanner(context);
+                                          if (scanned != null && scanned.isNotEmpty) {
+                                            await _handleBarcodeScanned(scanned);
+                                          }
+                                        },
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        '${allDocs.length} produk terdaftar • Support Scanner USB / Bluetooth',
+                                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: _cart.length,
+                                separatorBuilder: (_, __) => const Divider(height: 1),
+                                itemBuilder: (context, i) {
+                                  final item = _cart[i];
+                                  final fractional = isFractionalUnit(item.unit);
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 10.0),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(item.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${formatRupiah(item.price)} / ${item.unit}  •  Subtotal: ${formatRupiah(item.subTotal)}',
+                                                style: const TextStyle(fontSize: 12.5, color: Color(0xFF059669), fontWeight: FontWeight.w600),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(Icons.remove_circle_outline_rounded, size: 22),
+                                              onPressed: () {
+                                                setState(() {
+                                                  final step = fractional ? 0.25 : 1.0;
+                                                  if (item.qty > step + 0.001) {
+                                                    item.qty -= step;
+                                                  } else {
+                                                    _cart.removeAt(i);
+                                                  }
+                                                });
+                                              },
+                                            ),
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(8),
+                                              onTap: () => _showEditQtyDialog(i),
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF4F46E5).withOpacity(0.1),
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.35)),
+                                                ),
+                                                child: Text(
+                                                  '${formatQty(item.qty)} ${item.unit}',
+                                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF4F46E5)),
+                                                ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
+                                              onPressed: () {
+                                                final step = fractional ? 0.25 : 1.0;
+                                                final used = _usedStockForProduct(item.productId);
+                                                if (used + (step * item.stockPerQty) <= item.maxStock + 0.0001) {
+                                                  setState(() => item.qty += step);
+                                                } else {
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    const SnackBar(content: Text('Stok maksimal tercapai!'), backgroundColor: Colors.orange),
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
+                                              tooltip: 'Hapus dari keranjang',
+                                              onPressed: () => setState(() => _cart.removeAt(i)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+
+                      // 5. TOTAL HARGA & TOMBOL BAYAR
+                      const Divider(thickness: 1.5),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Total Harga', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                          Text(
+                            formatRupiah(_totalPrice),
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF10B981)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.payments_rounded),
+                          onPressed: _cart.isEmpty ? null : _openPaymentDialog,
+                          label: const Text('BAYAR SEKARANG', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
             ),
-          ],
+          ),
         ),
-      ),
-    );
-
-    if (isMobile) {
-      return DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            TabBar(
-              tabs: [
-                const Tab(icon: Icon(Icons.list_alt_rounded), text: 'Cari Barang'),
-                Tab(icon: const Icon(Icons.shopping_cart_rounded), text: 'Keranjang ($_totalLineItems)'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  Padding(padding: const EdgeInsets.all(12), child: productList),
-                  Padding(padding: const EdgeInsets.all(12), child: cartPanel),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Row(
-        children: [
-          Expanded(flex: 3, child: productList),
-          const SizedBox(width: 14),
-          Expanded(flex: 2, child: cartPanel),
-        ],
       ),
     );
   }

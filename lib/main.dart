@@ -1304,10 +1304,13 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
 
         return Scaffold(
           appBar: AppBar(
-            title: AppBrandHeaderTitle(
+            title: StoreHeaderTitle(
+              storeName: storeName,
+              logoBase64: logoBase64,
+              logoUrl: logoUrl,
               roleLabel: 'OWNER',
               roleColor: const Color(0xFF4F46E5),
-              subtitle: '$storeName • ${_menuTitles[_selectedIndex]}',
+              subtitle: _menuTitles[_selectedIndex],
             ),
             actions: [
               // Lonceng Notifikasi Real-Time + Badge Barang Menggantung
@@ -1383,25 +1386,21 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                           ),
                           child: Row(
                             children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.white24),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
+                              StoreLogoWidget(
+                                logoBase64: logoBase64,
+                                logoUrl: logoUrl,
+                                size: 48,
+                                borderRadius: 12,
+                                fallbackBgColor: Colors.white.withOpacity(0.18),
+                                fallbackIconColor: Colors.white,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('SMART KASIR', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-                                    Text(storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
-                                    const SizedBox(height: 2),
-                                    const Text('v$kAppVersion • Develop By RYU Studio', style: TextStyle(color: Color(0xFF67E8F9), fontSize: 10.5, fontWeight: FontWeight.w600)),
+                                    Text(storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                                    const Text('OWNER MENU', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
                                   ],
                                 ),
                               ),
@@ -1719,32 +1718,47 @@ class AdminSingleMenuScreen extends StatelessWidget {
       staffDocId: staffDocId,
       toggleTheme: toggleTheme,
       isDarkMode: isDarkMode,
-      builder: (onLogout) => Scaffold(
-        appBar: AppBar(
-          title: AppBrandHeaderTitle(
-            roleLabel: 'ADMIN',
-            roleColor: const Color(0xFF4F46E5),
-            subtitle: '$staffName • $storeName',
-          ),
-          actions: [
-            IconButton(
-              icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-              onPressed: toggleTheme,
+      builder: (onLogout) => StreamBuilder<DocumentSnapshot>(
+        stream: FirebaseFirestore.instance.collection('stores').doc(ownerId).snapshots(),
+        builder: (context, storeSnap) {
+          final storeData = storeSnap.hasData && storeSnap.data!.exists
+              ? (storeSnap.data!.data() as Map<String, dynamic>)
+              : <String, dynamic>{};
+          final liveStoreName = (storeData['storeName'] ?? storeName).toString();
+          final logoBase64 = (storeData['logoBase64'] ?? '').toString();
+          final logoUrl = (storeData['logoUrl'] ?? '').toString();
+
+          return Scaffold(
+            appBar: AppBar(
+              title: StoreHeaderTitle(
+                storeName: liveStoreName,
+                logoBase64: logoBase64,
+                logoUrl: logoUrl,
+                roleLabel: 'ADMIN',
+                roleColor: const Color(0xFF4F46E5),
+                subtitle: 'Staff: $staffName • Manajemen Barang',
+              ),
+              actions: [
+                IconButton(
+                  icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                  onPressed: toggleTheme,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                  tooltip: 'Logout',
+                  onPressed: onLogout,
+                ),
+                const SizedBox(width: 8),
+              ],
             ),
-            IconButton(
-              icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-              tooltip: 'Logout',
-              onPressed: onLogout,
+            body: Column(
+              children: [
+                Expanded(child: ProductManagementView(ownerId: ownerId)),
+                const AppBrandFooterBar(),
+              ],
             ),
-            const SizedBox(width: 8),
-          ],
-        ),
-        body: Column(
-          children: [
-            Expanded(child: ProductManagementView(ownerId: ownerId)),
-            const AppBrandFooterBar(),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1792,10 +1806,13 @@ class KasirSingleMenuScreen extends StatelessWidget {
 
           return Scaffold(
             appBar: AppBar(
-              title: AppBrandHeaderTitle(
+              title: StoreHeaderTitle(
+                storeName: liveStoreName,
+                logoBase64: logoBase64,
+                logoUrl: logoUrl,
                 roleLabel: 'KASIR',
                 roleColor: const Color(0xFF10B981),
-                subtitle: '$staffName • $liveStoreName',
+                subtitle: 'Kasir: $staffName',
               ),
               actions: [
                 IconButton(
@@ -1834,7 +1851,93 @@ class KasirSingleMenuScreen extends StatelessWidget {
 }
 
 // ==========================================
-// KOMPONEN BRANDING GLOBAL (HEADER & FOOTER SMART KASIR)
+// KOMPONEN HEADER TOKO (LOGO TOKO + NAMA TOKO)
+// ==========================================
+class StoreHeaderTitle extends StatelessWidget {
+  final String storeName;
+  final String logoBase64;
+  final String logoUrl;
+  final String roleLabel;
+  final Color roleColor;
+  final String subtitle;
+
+  const StoreHeaderTitle({
+    Key? key,
+    required this.storeName,
+    this.logoBase64 = '',
+    this.logoUrl = '',
+    required this.roleLabel,
+    required this.roleColor,
+    required this.subtitle,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      children: [
+        StoreLogoWidget(
+          logoBase64: logoBase64,
+          logoUrl: logoUrl,
+          size: 36,
+          borderRadius: 10,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      storeName,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: roleColor.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      roleLabel,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: roleColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                subtitle,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ==========================================
+// KOMPONEN BRANDING GLOBAL (HEADER LOGIN & FOOTER SMART KASIR)
 // ==========================================
 class AppBrandHeaderTitle extends StatelessWidget {
   final String? roleLabel;

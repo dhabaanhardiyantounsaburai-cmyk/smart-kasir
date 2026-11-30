@@ -16,6 +16,8 @@ enum _ProductMode { regular, packAndRetail, bulk }
 class _ProductManagementViewState extends State<ProductManagementView> {
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  int _sortColumnIndex = 0;
+  bool _sortAscending = true;
 
   static const List<String> _regularUnits = ['Pcs', 'Bungkus', 'Botol', 'Sachet', 'Kaleng', 'Cup'];
   static const List<String> _packUnits = ['Pak', 'Dus', 'Karton', 'Renceng', 'Bal', 'Slop', 'Lusin'];
@@ -1177,7 +1179,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       return d['pendingReview'] == true;
                     }).toList();
 
-                    var docs = allDocs;
+                    var docs = List<QueryDocumentSnapshot>.from(allDocs);
                     if (_searchQuery.isNotEmpty) {
                       docs = docs.where((doc) {
                         final d = doc.data() as Map<String, dynamic>;
@@ -1185,6 +1187,77 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                         final b = (d['barcode'] ?? '').toString().toLowerCase();
                         return n.contains(_searchQuery) || b.contains(_searchQuery);
                       }).toList();
+                    }
+
+                    // Sortir berdasarkan kolom yang dipilih
+                    docs.sort((a, b) {
+                      final da = a.data() as Map<String, dynamic>;
+                      final db = b.data() as Map<String, dynamic>;
+                      int cmp = 0;
+                      switch (_sortColumnIndex) {
+                        case 0: // Nama Barang
+                          cmp = (da['name'] ?? '').toString().toLowerCase().compareTo(
+                                (db['name'] ?? '').toString().toLowerCase(),
+                              );
+                          break;
+                        case 1: // Stok Tersedia
+                          cmp = ((da['stock'] ?? 0) as num).compareTo((db['stock'] ?? 0) as num);
+                          break;
+                        case 2: // Harga Beli (Modal)
+                          cmp = ((da['costPrice'] ?? 0) as num).compareTo((db['costPrice'] ?? 0) as num);
+                          break;
+                        case 3: // Harga Jual
+                          cmp = ((da['price'] ?? 0) as num).compareTo((db['price'] ?? 0) as num);
+                          break;
+                        case 4: // Margin / Laba
+                          final ma = ((da['price'] ?? 0) as num) - ((da['costPrice'] ?? 0) as num);
+                          final mb = ((db['price'] ?? 0) as num) - ((db['costPrice'] ?? 0) as num);
+                          cmp = ma.compareTo(mb);
+                          break;
+                        case 5: // Terakhir Update
+                          final ta = (da['updatedAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+                          final tb = (db['updatedAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+                          cmp = ta.compareTo(tb);
+                          break;
+                      }
+                      return _sortAscending ? cmp : -cmp;
+                    });
+
+                    Widget buildSortHeader(String title, int colIdx) {
+                      final active = _sortColumnIndex == colIdx;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: active ? const Color(0xFF4F46E5) : null,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            active
+                                ? (_sortAscending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded)
+                                : Icons.unfold_more_rounded,
+                            size: 16,
+                            color: active ? const Color(0xFF4F46E5) : Colors.grey.shade500,
+                          ),
+                        ],
+                      );
+                    }
+
+                    void handleSort(int colIdx, bool asc) {
+                      setState(() {
+                        if (_sortColumnIndex == colIdx) {
+                          _sortAscending = !_sortAscending;
+                        } else {
+                          _sortColumnIndex = colIdx;
+                          // Untuk angka (Stok, Harga, Laba, Update) defaultnya tertinggi/terbaru dulu
+                          _sortAscending = colIdx == 0;
+                        }
+                      });
                     }
 
                     return Column(
@@ -1255,14 +1328,14 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                                         dataRowMinHeight: 68,
                                         dataRowMaxHeight: 80,
                                         columnSpacing: 20,
-                                        columns: const [
-                                          DataColumn(label: Text('NAMA BARANG', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('STOK TERSEDIA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('HARGA BELI (MODAL)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('HARGA JUAL', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('MARGIN / LABA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('TERAKHIR UPDATE', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
-                                          DataColumn(label: Text('AKSI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                        columns: [
+                                          DataColumn(label: buildSortHeader('NAMA BARANG', 0), onSort: handleSort),
+                                          DataColumn(label: buildSortHeader('STOK TERSEDIA', 1), numeric: false, onSort: handleSort),
+                                          DataColumn(label: buildSortHeader('HARGA BELI (MODAL)', 2), onSort: handleSort),
+                                          DataColumn(label: buildSortHeader('HARGA JUAL', 3), onSort: handleSort),
+                                          DataColumn(label: buildSortHeader('MARGIN / LABA', 4), onSort: handleSort),
+                                          DataColumn(label: buildSortHeader('TERAKHIR UPDATE', 5), onSort: handleSort),
+                                          const DataColumn(label: Text('AKSI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
                                         ],
                                         rows: docs.map((doc) {
                                           final d = doc.data() as Map<String, dynamic>;
