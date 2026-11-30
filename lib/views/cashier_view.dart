@@ -293,12 +293,13 @@ class _CashierViewState extends State<CashierView> {
                   final price = parseRupiahInput(priceCtrl.text);
                   if (price <= 0) return;
 
-                  // Simpan ke Firestore dengan status pendingReview: true
-                  final docRef = await FirebaseFirestore.instance
+                  // Simpan offline-first dengan status pendingReview: true
+                  final docRef = FirebaseFirestore.instance
                       .collection('stores')
                       .doc(widget.ownerId)
                       .collection('products')
-                      .add({
+                      .doc();
+                  docRef.set({
                     'name': name,
                     'barcode': barcode,
                     'pendingReview': true,
@@ -310,7 +311,7 @@ class _CashierViewState extends State<CashierView> {
                     'costPrice': 0,
                     'price': price,
                     'stock': 0,
-                    'updatedAt': FieldValue.serverTimestamp(),
+                    'updatedAt': Timestamp.fromDate(DateTime.now()),
                   });
 
                   saveToGlobalCatalog(barcode, name);
@@ -663,9 +664,24 @@ class _CashierViewState extends State<CashierView> {
       batch.update(pRef, {'stock': FieldValue.increment(-entry.value)});
     }
 
-    await batch.commit();
+    // Commit offline-first: langsung tersimpan di cache lokal & otomatis sinkron ke server saat online
+    bool savedOffline = false;
+    try {
+      await batch.commit().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      savedOffline = true;
+    }
 
     if (!mounted) return;
+    if (savedOffline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚡ Mode Offline: Transaksi tersimpan lokal & otomatis sinkron saat online.'),
+          backgroundColor: Color(0xFFD97706),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
     showReceiptDialog(
       context: context,
       storeName: widget.storeName,

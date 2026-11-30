@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String kAppVersion = '1.1.0';
+const String kAppVersion = '1.2.0';
 
 /// Buka layar scanner kamera (Android & Web) dan kembalikan kode barcode yang terbaca
 Future<String?> showCameraBarcodeScanner(BuildContext context) async {

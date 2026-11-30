@@ -21,6 +21,13 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  // Aktifkan Mode Offline-First (data tersimpan di lokal saat internet mati & sinkron otomatis saat online)
+  try {
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+  } catch (_) {}
   runApp(const SmartKasirApp());
 }
 
@@ -162,11 +169,13 @@ class _SessionGateState extends State<SessionGate> {
     final ownerId = prefs.getString('staff_owner_id');
     final storeName = prefs.getString('staff_store_name');
     final staffName = prefs.getString('staff_name');
+    final staffDocId = prefs.getString('staff_doc_id') ?? '';
 
     if (staffRole != null && ownerId != null && storeName != null && staffName != null) {
       if (staffRole.toLowerCase() == 'admin') {
         _targetScreen = AdminSingleMenuScreen(
           ownerId: ownerId,
+          staffDocId: staffDocId,
           storeName: storeName,
           staffName: staffName,
           toggleTheme: widget.toggleTheme,
@@ -175,6 +184,7 @@ class _SessionGateState extends State<SessionGate> {
       } else {
         _targetScreen = KasirSingleMenuScreen(
           ownerId: ownerId,
+          staffDocId: staffDocId,
           storeName: storeName,
           staffName: staffName,
           toggleTheme: widget.toggleTheme,
@@ -702,12 +712,71 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final staffData = matchedStaffDoc.data() as Map<String, dynamic>;
       final role = (staffData['role'] ?? 'kasir').toString();
       final staffName = (staffData['name'] ?? username).toString();
+      final staffDocId = matchedStaffDoc.id;
+
+      // SINGLE-DEVICE LOCK (Khusus Admin & Kasir: 1 akun hanya bisa login di 1 perangkat)
+      final myDeviceId = await getOrCreateDeviceId();
+      final activeDeviceId = (staffData['activeDeviceId'] ?? '').toString().trim();
+      final activePlatform = (staffData['devicePlatform'] ?? 'Perangkat lain').toString();
+
+      if (activeDeviceId.isNotEmpty && activeDeviceId != myDeviceId) {
+        if (mounted) {
+          setState(() => _debugLog += '\n⛔ Akun sedang aktif di perangkat lain ($activePlatform)!');
+          await showDialog(
+            context: context,
+            builder: (c) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Row(
+                children: [
+                  Icon(Icons.phonelink_lock_rounded, color: Colors.redAccent),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Akun Sedang Aktif di Perangkat Lain',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                'Akun "$staffName" (${role.toUpperCase()}) saat ini sedang login di perangkat lain ($activePlatform).\n\n'
+                '• Silakan Logout terlebih dahulu di perangkat sebelumnya, ATAU\n'
+                '• Minta Owner klik tombol Reset Sesi di menu Staff untuk memutus perangkat lama.',
+                style: const TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+              actions: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0A1632),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Mengerti'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
+      }
+
+      // Kunci perangkat ini & set status ONLINE
+      try {
+        await matchedStaffDoc.reference.update({
+          'activeDeviceId': myDeviceId,
+          'isOnline': true,
+          'lastSeen': FieldValue.serverTimestamp(),
+          'devicePlatform': kIsWeb ? 'Web' : 'Android',
+        }).timeout(const Duration(seconds: 4));
+      } catch (_) {}
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('staff_role', role);
       await prefs.setString('staff_owner_id', ownerId);
       await prefs.setString('staff_store_name', realStoreName);
       await prefs.setString('staff_name', staffName);
+      await prefs.setString('staff_doc_id', staffDocId);
 
       if (!mounted) return;
 
@@ -717,6 +786,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           MaterialPageRoute(
             builder: (_) => AdminSingleMenuScreen(
               ownerId: ownerId,
+              staffDocId: staffDocId,
               storeName: realStoreName,
               staffName: staffName,
               toggleTheme: widget.toggleTheme,
@@ -731,6 +801,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
           MaterialPageRoute(
             builder: (_) => KasirSingleMenuScreen(
               ownerId: ownerId,
+              staffDocId: staffDocId,
               storeName: realStoreName,
               staffName: staffName,
               toggleTheme: widget.toggleTheme,
@@ -1220,6 +1291,18 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF06B6D4).withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'v$kAppVersion',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
+                  ),
+                ),
               ],
             ),
             actions: [
@@ -1292,14 +1375,16 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                           width: double.infinity,
                           padding: const EdgeInsets.all(20),
                           decoration: const BoxDecoration(
-                            gradient: LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]),
+                            gradient: LinearGradient(colors: [Color(0xFF0A1632), Color(0xFF0891B2)]),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('OWNER MENU', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                              const Text('SMART KASIR • OWNER', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
                               const SizedBox(height: 4),
                               Text(storeName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
+                              const Text('Versi v$kAppVersion • Develop By RYU Studio', style: TextStyle(color: Color(0xFF67E8F9), fontSize: 11, fontWeight: FontWeight.w600)),
                             ],
                           ),
                         ),
@@ -1389,10 +1474,202 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
 }
 
 // ==========================================
+// WRAPPER SESI STAFF (HEARTBEAT ONLINE + LOCK 1 PERANGKAT)
+// ==========================================
+class StaffSessionWrapper extends StatefulWidget {
+  final String ownerId;
+  final String staffDocId;
+  final VoidCallback toggleTheme;
+  final bool isDarkMode;
+  final Widget Function(Future<void> Function() onLogout) builder;
+
+  const StaffSessionWrapper({
+    Key? key,
+    required this.ownerId,
+    required this.staffDocId,
+    required this.toggleTheme,
+    required this.isDarkMode,
+    required this.builder,
+  }) : super(key: key);
+
+  @override
+  State<StaffSessionWrapper> createState() => _StaffSessionWrapperState();
+}
+
+class _StaffSessionWrapperState extends State<StaffSessionWrapper> with WidgetsBindingObserver {
+  Timer? _heartbeatTimer;
+  StreamSubscription<DocumentSnapshot>? _sessionSub;
+  String? _myDeviceId;
+  bool _isLoggingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initSession();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkForAppUpdate(context);
+    });
+  }
+
+  Future<void> _initSession() async {
+    _myDeviceId = await getOrCreateDeviceId();
+    if (widget.staffDocId.isEmpty) return;
+
+    await _sendHeartbeat(isOnline: true);
+
+    // Kirim heartbeat tiap 30 detik agar Owner tahu staff masih ONLINE
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _sendHeartbeat(isOnline: true);
+    });
+
+    // Pantau jika Owner klik Reset Sesi (Paksa Logout)
+    _sessionSub = FirebaseFirestore.instance
+        .collection('stores')
+        .doc(widget.ownerId)
+        .collection('staffs')
+        .doc(widget.staffDocId)
+        .snapshots()
+        .listen((doc) async {
+      if (_isLoggingOut || !mounted) return;
+      if (!doc.exists) {
+        await _forceLogout('Akun staff Anda telah dihapus oleh Owner.');
+        return;
+      }
+      final data = doc.data();
+      if (data == null) return;
+      final activeDev = (data['activeDeviceId'] ?? '').toString().trim();
+      if (_myDeviceId != null && (activeDev.isEmpty || activeDev != _myDeviceId)) {
+        await _forceLogout('Sesi Anda telah di-reset oleh Owner atau dialihkan ke perangkat lain.');
+      }
+    });
+  }
+
+  Future<void> _sendHeartbeat({required bool isOnline}) async {
+    if (widget.staffDocId.isEmpty || _isLoggingOut) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('stores')
+          .doc(widget.ownerId)
+          .collection('staffs')
+          .doc(widget.staffDocId)
+          .update({
+        'isOnline': isOnline,
+        'lastSeen': FieldValue.serverTimestamp(),
+        'devicePlatform': kIsWeb ? 'Web' : 'Android',
+      }).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Abaikan jika sedang offline — akan otomatis sinkron saat online lagi
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _sendHeartbeat(isOnline: true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.inactive) {
+      _sendHeartbeat(isOnline: false);
+    }
+  }
+
+  Future<void> _forceLogout(String reason) async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    _heartbeatTimer?.cancel();
+    _sessionSub?.cancel();
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedDeviceId = prefs.getString('smart_kasir_device_id');
+    await prefs.clear();
+    if (savedDeviceId != null) {
+      await prefs.setString('smart_kasir_device_id', savedDeviceId);
+    }
+
+    if (mounted) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LoginSelectionScreen(
+            toggleTheme: widget.toggleTheme,
+            isDarkMode: widget.isDarkMode,
+          ),
+        ),
+        (route) => false,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(reason),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleManualLogout() async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    _heartbeatTimer?.cancel();
+    _sessionSub?.cancel();
+
+    if (widget.staffDocId.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('stores')
+            .doc(widget.ownerId)
+            .collection('staffs')
+            .doc(widget.staffDocId)
+            .update({
+          'activeDeviceId': '',
+          'isOnline': false,
+          'lastSeen': FieldValue.serverTimestamp(),
+        }).timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedDeviceId = prefs.getString('smart_kasir_device_id');
+    await prefs.clear();
+    if (savedDeviceId != null) {
+      await prefs.setString('smart_kasir_device_id', savedDeviceId);
+    }
+
+    if (mounted) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LoginSelectionScreen(
+            toggleTheme: widget.toggleTheme,
+            isDarkMode: widget.isDarkMode,
+          ),
+        ),
+        (route) => false,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _heartbeatTimer?.cancel();
+    _sessionSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return widget.builder(_handleManualLogout);
+  }
+}
+
+// ==========================================
 // 5. ROLE STAFF ADMIN (HANYA MENU BARANG)
 // ==========================================
 class AdminSingleMenuScreen extends StatelessWidget {
   final String ownerId;
+  final String staffDocId;
   final String storeName;
   final String staffName;
   final VoidCallback toggleTheme;
@@ -1401,6 +1678,7 @@ class AdminSingleMenuScreen extends StatelessWidget {
   const AdminSingleMenuScreen({
     Key? key,
     required this.ownerId,
+    this.staffDocId = '',
     required this.storeName,
     required this.staffName,
     required this.toggleTheme,
@@ -1409,48 +1687,56 @@ class AdminSingleMenuScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFF4F46E5).withOpacity(0.15),
-                borderRadius: BorderRadius.circular(8),
+    return StaffSessionWrapper(
+      ownerId: ownerId,
+      staffDocId: staffDocId,
+      toggleTheme: toggleTheme,
+      isDarkMode: isDarkMode,
+      builder: (onLogout) => Scaffold(
+        appBar: AppBar(
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF4F46E5).withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text('ADMIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5))),
               ),
-              child: const Text('ADMIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5))),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text('$staffName • $storeName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF06B6D4).withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'v$kAppVersion',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+              onPressed: toggleTheme,
             ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text('$staffName • $storeName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            IconButton(
+              icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+              tooltip: 'Logout',
+              onPressed: onLogout,
             ),
+            const SizedBox(width: 8),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-            onPressed: toggleTheme,
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-            tooltip: 'Logout',
-            onPressed: () async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.clear();
-              if (context.mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                  (route) => false,
-                );
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
+        body: ProductManagementView(ownerId: ownerId),
       ),
-      body: ProductManagementView(ownerId: ownerId),
     );
   }
 }
@@ -1460,6 +1746,7 @@ class AdminSingleMenuScreen extends StatelessWidget {
 // ==========================================
 class KasirSingleMenuScreen extends StatelessWidget {
   final String ownerId;
+  final String staffDocId;
   final String storeName;
   final String staffName;
   final VoidCallback toggleTheme;
@@ -1468,6 +1755,7 @@ class KasirSingleMenuScreen extends StatelessWidget {
   const KasirSingleMenuScreen({
     Key? key,
     required this.ownerId,
+    this.staffDocId = '',
     required this.storeName,
     required this.staffName,
     required this.toggleTheme,
@@ -1476,70 +1764,78 @@ class KasirSingleMenuScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('stores').doc(ownerId).snapshots(),
-      builder: (context, storeSnap) {
-        final storeData = storeSnap.hasData && storeSnap.data!.exists
-            ? (storeSnap.data!.data() as Map<String, dynamic>)
-            : <String, dynamic>{};
-        final liveStoreName = (storeData['storeName'] ?? storeName).toString();
-        final storeAddress = (storeData['address'] ?? '').toString();
-        final storePhone = (storeData['phone'] ?? '').toString();
-        final logoBase64 = (storeData['logoBase64'] ?? '').toString();
-        final logoUrl = (storeData['logoUrl'] ?? '').toString();
+    return StaffSessionWrapper(
+      ownerId: ownerId,
+      staffDocId: staffDocId,
+      toggleTheme: toggleTheme,
+      isDarkMode: isDarkMode,
+      builder: (onLogout) => StreamBuilder<DocumentSnapshot>(
+        stream: FirebaseFirestore.instance.collection('stores').doc(ownerId).snapshots(),
+        builder: (context, storeSnap) {
+          final storeData = storeSnap.hasData && storeSnap.data!.exists
+              ? (storeSnap.data!.data() as Map<String, dynamic>)
+              : <String, dynamic>{};
+          final liveStoreName = (storeData['storeName'] ?? storeName).toString();
+          final storeAddress = (storeData['address'] ?? '').toString();
+          final storePhone = (storeData['phone'] ?? '').toString();
+          final logoBase64 = (storeData['logoBase64'] ?? '').toString();
+          final logoUrl = (storeData['logoUrl'] ?? '').toString();
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(8),
+          return Scaffold(
+            appBar: AppBar(
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text('KASIR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF10B981))),
                   ),
-                  child: const Text('KASIR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF10B981))),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text('$staffName • $liveStoreName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF06B6D4).withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'v$kAppVersion',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                  onPressed: toggleTheme,
                 ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text('$staffName • $liveStoreName', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                IconButton(
+                  icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                  tooltip: 'Logout',
+                  onPressed: onLogout,
                 ),
+                const SizedBox(width: 8),
               ],
             ),
-            actions: [
-              IconButton(
-                icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-                onPressed: toggleTheme,
-              ),
-              IconButton(
-                icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-                tooltip: 'Logout',
-                onPressed: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.clear();
-                  if (context.mounted) {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(builder: (_) => LoginSelectionScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode)),
-                      (route) => false,
-                    );
-                  }
-                },
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-          body: CashierView(
-            ownerId: ownerId,
-            storeName: liveStoreName,
-            storeAddress: storeAddress,
-            storePhone: storePhone,
-            logoBase64: logoBase64,
-            logoUrl: logoUrl,
-            cashierName: staffName,
-          ),
-        );
-      },
+            body: CashierView(
+              ownerId: ownerId,
+              storeName: liveStoreName,
+              storeAddress: storeAddress,
+              storePhone: storePhone,
+              logoBase64: logoBase64,
+              logoUrl: logoUrl,
+              cashierName: staffName,
+            ),
+          );
+        },
+      ),
     );
   }
 }

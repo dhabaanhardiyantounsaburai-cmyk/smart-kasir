@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
 
-class OwnerDashboardHomeView extends StatelessWidget {
+class OwnerDashboardHomeView extends StatefulWidget {
   final String ownerId;
   final String storeName;
   final String storeAddress;
@@ -23,6 +24,35 @@ class OwnerDashboardHomeView extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<OwnerDashboardHomeView> createState() => _OwnerDashboardHomeViewState();
+}
+
+class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
+  Timer? _presenceTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _presenceTimer?.cancel();
+    super.dispose();
+  }
+
+  String get ownerId => widget.ownerId;
+  String get storeName => widget.storeName;
+  String get storeAddress => widget.storeAddress;
+  String get storePhone => widget.storePhone;
+  String get logoBase64 => widget.logoBase64;
+  String get logoUrl => widget.logoUrl;
+  ValueChanged<int> get onNavigate => widget.onNavigate;
+
+  @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final isWide = width >= 900;
@@ -41,7 +71,12 @@ class OwnerDashboardHomeView extends StatelessWidget {
                 final now = DateTime.now();
                 final txDocs = txSnap.data?.docs ?? [];
                 final prodDocs = prodSnap.data?.docs ?? [];
-                final staffCount = staffSnap.data?.docs.length ?? 0;
+                final staffDocs = staffSnap.data?.docs ?? [];
+                final staffCount = staffDocs.length;
+                final onlineStaffCount = staffDocs.where((doc) {
+                  final d = doc.data() as Map<String, dynamic>;
+                  return isStaffCurrentlyOnline(d);
+                }).length;
 
                 double omzetHariIni = 0;
                 double marginHariIni = 0;
@@ -193,17 +228,25 @@ class OwnerDashboardHomeView extends StatelessWidget {
                                     color: lowStockProducts.isEmpty ? const Color(0xFF0EA5E9) : const Color(0xFFEF4444),
                                   ),
                                   _StatCard(
-                                    title: 'Total Staff',
-                                    value: '$staffCount Orang',
-                                    subtitle: 'Admin & Kasir aktif',
+                                    title: 'Status Staff',
+                                    value: '$onlineStaffCount / $staffCount Online',
+                                    subtitle: staffCount == 0
+                                        ? 'Belum ada staff'
+                                        : '${staffCount - onlineStaffCount} staff sedang offline',
                                     icon: Icons.groups_rounded,
-                                    color: const Color(0xFFF59E0B),
+                                    color: onlineStaffCount > 0 ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
                                   ),
                                 ],
                               );
                             },
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
+
+                          // 2B. PANTAUAN LIVE STATUS STAFF (ONLINE / OFFLINE)
+                          if (staffDocs.isNotEmpty) ...[
+                            _buildStaffStatusCard(staffDocs),
+                            const SizedBox(height: 20),
+                          ],
 
                           // 3. AKSI CEPAT
                           const Text('Aksi Cepat', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -277,6 +320,92 @@ class OwnerDashboardHomeView extends StatelessWidget {
           },
         );
       },
+    );
+  }
+
+  Widget _buildStaffStatusCard(List<QueryDocumentSnapshot> staffDocs) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.sensors_rounded, color: Color(0xFF0891B2), size: 20),
+                    SizedBox(width: 8),
+                    Text('Pantauan Staff Live (Kasir & Admin)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => onNavigate(5),
+                  child: const Text('Kelola →'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: staffDocs.map((doc) {
+                final d = doc.data() as Map<String, dynamic>;
+                final name = (d['name'] ?? 'Staff').toString();
+                final role = (d['role'] ?? 'kasir').toString().toUpperCase();
+                final isOnline = isStaffCurrentlyOnline(d);
+                final lastSeenTs = d['lastSeen'] as Timestamp?;
+                final lastSeenStr = lastSeenTs != null ? formatJam(lastSeenTs.toDate()) : '-';
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isOnline
+                        ? const Color(0xFF10B981).withOpacity(0.1)
+                        : Colors.redAccent.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isOnline
+                          ? const Color(0xFF10B981).withOpacity(0.35)
+                          : Colors.redAccent.withOpacity(0.3),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.circle,
+                        size: 10,
+                        color: isOnline ? const Color(0xFF10B981) : Colors.redAccent,
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '$name ($role)',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          ),
+                          Text(
+                            isOnline ? 'ONLINE • Aktif' : 'OFFLINE • Terakhir $lastSeenStr',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isOnline ? const Color(0xFF059669) : Colors.redAccent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

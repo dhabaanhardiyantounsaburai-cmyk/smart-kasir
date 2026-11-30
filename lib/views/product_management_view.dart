@@ -540,15 +540,19 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     };
                   }
 
-                  if (doc == null) {
-                    await FirebaseFirestore.instance
-                        .collection('stores')
-                        .doc(widget.ownerId)
-                        .collection('products')
-                        .add(payload);
-                  } else {
-                    await doc.reference.update(payload);
-                  }
+                  // Offline-first: langsung simpan ke cache lokal & auto-sync saat online
+                  final writeFuture = (doc == null)
+                      ? FirebaseFirestore.instance
+                          .collection('stores')
+                          .doc(widget.ownerId)
+                          .collection('products')
+                          .doc()
+                          .set(payload)
+                      : doc.reference.update(payload);
+
+                  try {
+                    await writeFuture.timeout(const Duration(seconds: 2));
+                  } catch (_) {}
 
                   if (barcode.isNotEmpty) {
                     saveToGlobalCatalog(barcode, name);
@@ -866,7 +870,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                           }
                         }
 
-                        await doc.reference.update(updateData);
+                        try {
+                          await doc.reference.update(updateData).timeout(const Duration(seconds: 2));
+                        } catch (_) {}
                         if (c.mounted) Navigator.pop(c);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -1057,7 +1063,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     updateData['packBuyPrice'] = pBuy;
                     updateData['packSellPrice'] = pSell;
                   }
-                  await doc.reference.update(updateData);
+                  try {
+                    await doc.reference.update(updateData).timeout(const Duration(seconds: 2));
+                  } catch (_) {}
                   if (c.mounted) Navigator.pop(c);
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(

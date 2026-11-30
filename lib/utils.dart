@@ -1,8 +1,34 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Ambil atau buat ID unik permanen untuk perangkat ini (untuk lock 1 perangkat per staff)
+Future<String> getOrCreateDeviceId() async {
+  final prefs = await SharedPreferences.getInstance();
+  var id = prefs.getString('smart_kasir_device_id');
+  if (id == null || id.isEmpty) {
+    final rng = Random();
+    final numPart = 100000 + rng.nextInt(900000);
+    final tsPart = DateTime.now().millisecondsSinceEpoch.toRadixString(36).toUpperCase();
+    id = 'DEV-$numPart-$tsPart';
+    await prefs.setString('smart_kasir_device_id', id);
+  }
+  return id;
+}
+
+/// Cek apakah staff sedang aktif ONLINE (isOnline == true & heartbeat < 90 detik terakhir)
+bool isStaffCurrentlyOnline(Map<String, dynamic> data) {
+  final onlineFlag = data['isOnline'] == true;
+  if (!onlineFlag) return false;
+  final lastSeen = data['lastSeen'] as Timestamp?;
+  if (lastSeen == null) return false;
+  final diff = DateTime.now().difference(lastSeen.toDate()).inSeconds;
+  return diff <= 95;
+}
 
 /// Format angka menjadi Rupiah bertitik setiap 3 digit (contoh: Rp 15.000)
 String formatRupiah(num value) {

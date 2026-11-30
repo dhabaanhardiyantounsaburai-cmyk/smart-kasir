@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -25,6 +26,25 @@ class _StaffManagementViewState extends State<StaffManagementView> {
   final _userCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   String _selectedRole = 'Admin';
+  Timer? _presenceRefreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Refresh tiap 25 detik agar status Online/Offline selalu akurat meski tidak ada perubahan Firestore
+    _presenceRefreshTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _presenceRefreshTimer?.cancel();
+    _nameCtrl.dispose();
+    _userCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
 
   void _addStaff() async {
     final name = _nameCtrl.text.trim();
@@ -45,6 +65,8 @@ class _StaffManagementViewState extends State<StaffManagementView> {
       'username': user,
       'password': pass,
       'role': _selectedRole.toLowerCase(),
+      'activeDeviceId': '',
+      'isOnline': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
 
@@ -54,6 +76,52 @@ class _StaffManagementViewState extends State<StaffManagementView> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Staff Berhasil Ditambahkan!'), backgroundColor: Color(0xFF10B981)),
+      );
+    }
+  }
+
+  Future<void> _resetDeviceSession(DocumentSnapshot doc, String staffName) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.phonelink_erase_rounded, color: Color(0xFFF59E0B)),
+            SizedBox(width: 8),
+            Expanded(child: Text('Reset Sesi Perangkat?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          ],
+        ),
+        content: Text(
+          'Akun "$staffName" akan langsung logout otomatis dari perangkat sebelumnya sehingga bisa login di perangkat baru.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Ya, Paksa Logout'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    await doc.reference.update({
+      'activeDeviceId': '',
+      'isOnline': false,
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Sesi perangkat $staffName berhasil di-reset! Sekarang bisa login di perangkat baru.'),
+          backgroundColor: const Color(0xFF10B981),
+        ),
       );
     }
   }
@@ -108,6 +176,28 @@ class _StaffManagementViewState extends State<StaffManagementView> {
                 label: const Text('Buat Akun Staff', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF06B6D4).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.3)),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.security_rounded, color: Color(0xFF0891B2), size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '1 Akun = 1 Perangkat. Jika staff ganti HP/browser tanpa logout, klik tombol Reset Sesi di daftar staff.',
+                      style: TextStyle(fontSize: 11.5, color: Color(0xFF0E7490), fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -119,14 +209,22 @@ class _StaffManagementViewState extends State<StaffManagementView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Daftar Staff Toko', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Row(
+              children: [
+                Icon(Icons.groups_rounded, color: Color(0xFF4F46E5)),
+                SizedBox(width: 8),
+                Text('Daftar Staff & Status Online Live', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
             const Divider(),
             StreamBuilder<QuerySnapshot>(
               stream: staffRef,
               builder: (context, snap) {
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                 final docs = snap.data!.docs;
-                if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(20), child: Center(child: Text('Belum ada staff.')));
+                if (docs.isEmpty) {
+                  return const Padding(padding: EdgeInsets.all(20), child: Center(child: Text('Belum ada staff.')));
+                }
                 return ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -134,21 +232,112 @@ class _StaffManagementViewState extends State<StaffManagementView> {
                   separatorBuilder: (_, __) => const Divider(),
                   itemBuilder: (context, i) {
                     final d = docs[i].data() as Map<String, dynamic>;
+                    final staffName = (d['name'] ?? '').toString();
                     final isKasir = (d['role'] ?? '') == 'kasir';
+                    final isOnline = isStaffCurrentlyOnline(d);
+                    final activeDeviceId = (d['activeDeviceId'] ?? '').toString();
+                    final platform = (d['devicePlatform'] ?? '').toString();
+                    final lastSeenTs = d['lastSeen'] as Timestamp?;
+                    final lastSeenStr = lastSeenTs != null
+                        ? '${formatTanggalPendek(lastSeenTs.toDate())} ${formatJam(lastSeenTs.toDate())}'
+                        : 'Belum pernah login';
+
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: isKasir ? const Color(0xFF10B981).withOpacity(0.14) : const Color(0xFF4F46E5).withOpacity(0.14),
-                        child: Icon(
-                          isKasir ? Icons.point_of_sale_rounded : Icons.inventory_2_rounded,
-                          color: isKasir ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
-                        ),
+                      leading: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: isKasir
+                                ? const Color(0xFF10B981).withOpacity(0.14)
+                                : const Color(0xFF4F46E5).withOpacity(0.14),
+                            child: Icon(
+                              isKasir ? Icons.point_of_sale_rounded : Icons.inventory_2_rounded,
+                              color: isKasir ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+                            ),
+                          ),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              width: 13,
+                              height: 13,
+                              decoration: BoxDecoration(
+                                color: isOnline ? const Color(0xFF10B981) : Colors.redAccent,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('User: ${d['username']}  •  Role: ${(d['role'] ?? '').toUpperCase()}  •  Pass: ${d['password']}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                        onPressed: () => docs[i].reference.delete(),
+                      title: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(staffName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: isOnline
+                                  ? const Color(0xFF10B981).withOpacity(0.14)
+                                  : Colors.redAccent.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.circle,
+                                  size: 8,
+                                  color: isOnline ? const Color(0xFF10B981) : Colors.redAccent,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  isOnline
+                                      ? 'ONLINE${platform.isNotEmpty ? ' ($platform)' : ''}'
+                                      : 'OFFLINE',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: isOnline ? const Color(0xFF059669) : Colors.redAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 2),
+                          Text('User: ${d['username']}  •  Role: ${(d['role'] ?? '').toUpperCase()}  •  Pass: ${d['password']}'),
+                          const SizedBox(height: 2),
+                          Text(
+                            isOnline
+                                ? 'Aktif sekarang • Terkunci di 1 perangkat'
+                                : 'Terakhir aktif: $lastSeenStr${activeDeviceId.isNotEmpty ? ' • Sesi masih terkunci' : ''}',
+                            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+                          ),
+                        ],
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (activeDeviceId.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Reset Sesi Perangkat (Paksa Logout)',
+                              icon: const Icon(Icons.phonelink_erase_rounded, color: Color(0xFFF59E0B)),
+                              onPressed: () => _resetDeviceSession(docs[i], staffName),
+                            ),
+                          IconButton(
+                            tooltip: 'Hapus Staff',
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                            onPressed: () => docs[i].reference.delete(),
+                          ),
+                        ],
                       ),
                     );
                   },
