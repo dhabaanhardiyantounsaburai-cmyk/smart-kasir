@@ -1361,14 +1361,70 @@ class _CashierViewState extends State<CashierView> {
           stream: prodRef,
           builder: (context, snap) {
             final allDocs = snap.data?.docs ?? [];
-            final filteredDocs = _searchFilter.isEmpty
-                ? <QueryDocumentSnapshot>[]
-                : allDocs.where((doc) {
-                    final d = doc.data() as Map<String, dynamic>;
-                    final n = (d['name'] ?? '').toString().toLowerCase();
-                    final b = (d['barcode'] ?? '').toString().toLowerCase();
-                    return n.contains(_searchFilter) || b.contains(_searchFilter);
-                  }).toList();
+
+            // Bangun daftar hasil pencarian datar (produk Repack & Multi-Level langsung dipecah per item di dropdown!)
+            final List<Map<String, dynamic>> searchEntries = [];
+            if (_searchFilter.isNotEmpty) {
+              for (final doc in allDocs) {
+                final d = doc.data() as Map<String, dynamic>;
+                final prodName = (d['name'] ?? '').toString();
+                final barcode = (d['barcode'] ?? '').toString().toLowerCase();
+                final prodMode = (d['productMode'] ?? '').toString();
+                final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
+                    .map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList();
+                final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
+                    .map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList();
+
+                if (prodMode == 'repack' && repackVariants.isNotEmpty) {
+                  for (final v in repackVariants) {
+                    final vName = (v['name'] ?? '').toString();
+                    final displayName = '$prodName $vName'.trim();
+                    if (displayName.toLowerCase().contains(_searchFilter) || barcode.contains(_searchFilter)) {
+                      searchEntries.add({
+                        'type': 'repack',
+                        'doc': doc,
+                        'displayName': displayName,
+                        'variantName': vName,
+                        'stock': ((v['stock'] ?? 0) as num).toDouble(),
+                        'price': ((v['price'] ?? 0) as num).toDouble(),
+                        'costPrice': ((v['costPrice'] ?? 0) as num).toDouble(),
+                        'unit': 'Bks',
+                      });
+                    }
+                  }
+                } else if (prodMode == 'multilevel' && multiLevels.isNotEmpty) {
+                  final totalBaseStock = (d['stock'] ?? 0).toDouble();
+                  for (final lvl in multiLevels) {
+                    final lvlName = (lvl['name'] ?? 'Pcs').toString();
+                    final qtyPerUnit = ((lvl['qtyPerUnit'] ?? 1) as num).toDouble();
+                    final displayName = '$prodName ($lvlName)';
+                    if (displayName.toLowerCase().contains(_searchFilter) || barcode.contains(_searchFilter)) {
+                      final avail = qtyPerUnit > 0 ? (totalBaseStock / qtyPerUnit).floorToDouble() : 0.0;
+                      searchEntries.add({
+                        'type': 'multilevel',
+                        'doc': doc,
+                        'displayName': displayName,
+                        'unit': lvlName,
+                        'qtyPerUnit': qtyPerUnit,
+                        'availUnits': avail,
+                        'totalBaseStock': totalBaseStock,
+                        'price': ((lvl['price'] ?? 0) as num).toDouble(),
+                        'costPrice': ((lvl['costPrice'] ?? 0) as num).toDouble(),
+                      });
+                    }
+                  }
+                } else {
+                  if (prodName.toLowerCase().contains(_searchFilter) || barcode.contains(_searchFilter)) {
+                    searchEntries.add({
+                      'type': 'standard',
+                      'doc': doc,
+                    });
+                  }
+                }
+              }
+            }
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1426,13 +1482,13 @@ class _CashierViewState extends State<CashierView> {
                 if (_searchFilter.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Container(
-                    constraints: const BoxConstraints(maxHeight: 240),
+                    constraints: const BoxConstraints(maxHeight: 260),
                     decoration: BoxDecoration(
                       color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.45)),
                     ),
-                    child: filteredDocs.isEmpty
+                    child: searchEntries.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.all(16),
                             child: Center(
@@ -1444,22 +1500,125 @@ class _CashierViewState extends State<CashierView> {
                           )
                         : ListView.separated(
                             shrinkWrap: true,
-                            itemCount: filteredDocs.length,
+                            itemCount: searchEntries.length,
                             separatorBuilder: (_, __) => const Divider(height: 1),
                             itemBuilder: (context, i) {
-                              final doc = filteredDocs[i];
+                              final entry = searchEntries[i];
+                              final entryType = entry['type'] as String;
+                              final doc = entry['doc'] as QueryDocumentSnapshot;
+
+                              // A. ITEM PECAHAN REPACK (LANGSUNG PER ITEM: Gula Pasir 1/2 Kg, 1/4 Kg, dst.)
+                              if (entryType == 'repack') {
+                                final displayName = entry['displayName'] as String;
+                                final variantName = entry['variantName'] as String;
+                                final vStock = entry['stock'] as double;
+                                final vPrice = entry['price'] as double;
+                                final vCost = entry['costPrice'] as double;
+
+                                void addRepackItem() {
+                                  if (vStock <= 0) return;
+                                  _searchCtrl.clear();
+                                  setState(() => _searchFilter = '');
+                                  _addToCart(
+                                    productId: doc.id,
+                                    name: displayName,
+                                    unit: 'Bks',
+                                    price: vPrice,
+                                    costPrice: vCost,
+                                    qtyToAdd: 1,
+                                    stockPerQty: 1,
+                                    maxStock: vStock,
+                                    suffixKey: 'repack_$variantName',
+                                    repackVariantName: variantName,
+                                  );
+                                }
+
+                                return ListTile(
+                                  dense: true,
+                                  onTap: addRepackItem,
+                                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  subtitle: Text(
+                                    '${formatRupiah(vPrice)}/Bks • Stok: ${formatQty(vStock)} Bks',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: vStock <= 0 ? Colors.red : const Color(0xFF10B981),
+                                    ),
+                                  ),
+                                  trailing: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF4F46E5),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: vStock > 0 ? addRepackItem : null,
+                                    child: const Text('+ Bks', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                  ),
+                                );
+                              }
+
+                              // B. ITEM BERTINGKAT / MULTI-LEVEL (LANGSUNG PER TINGKATAN: Batang, Bungkus, Pres, Bal)
+                              if (entryType == 'multilevel') {
+                                final displayName = entry['displayName'] as String;
+                                final lvlUnit = entry['unit'] as String;
+                                final qtyPerUnit = entry['qtyPerUnit'] as double;
+                                final availUnits = entry['availUnits'] as double;
+                                final totalBaseStock = entry['totalBaseStock'] as double;
+                                final lvlPrice = entry['price'] as double;
+                                final lvlCost = entry['costPrice'] as double;
+
+                                void addMultiItem() {
+                                  if (availUnits <= 0) return;
+                                  _searchCtrl.clear();
+                                  setState(() => _searchFilter = '');
+                                  _addToCart(
+                                    productId: doc.id,
+                                    name: displayName,
+                                    unit: lvlUnit,
+                                    price: lvlPrice,
+                                    costPrice: lvlCost,
+                                    qtyToAdd: 1,
+                                    stockPerQty: qtyPerUnit,
+                                    maxStock: totalBaseStock,
+                                    suffixKey: 'lvl_$lvlUnit',
+                                  );
+                                }
+
+                                return ListTile(
+                                  dense: true,
+                                  onTap: addMultiItem,
+                                  title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                  subtitle: Text(
+                                    '${formatRupiah(lvlPrice)}/$lvlUnit • Stok: ${formatQty(availUnits)} $lvlUnit',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: availUnits <= 0 ? Colors.red : const Color(0xFF10B981),
+                                    ),
+                                  ),
+                                  trailing: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF4F46E5),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: availUnits > 0 ? addMultiItem : null,
+                                    child: Text('+ $lvlUnit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                  ),
+                                );
+                              }
+
+                              // C. ITEM STANDAR / GROSIR+ECER / CURAH
                               final d = doc.data() as Map<String, dynamic>;
                               final prodName = (d['name'] ?? '').toString();
-                              final prodMode = (d['productMode'] ?? '').toString();
-                              final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
-                                  .map((e) => Map<String, dynamic>.from(e as Map))
-                                  .toList();
-                              final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
-                                  .map((e) => Map<String, dynamic>.from(e as Map))
-                                  .toList();
-                              final isMultiLevel = prodMode == 'multilevel' && multiLevels.isNotEmpty;
-                              final isRepack = prodMode == 'repack' && repackVariants.isNotEmpty;
-
                               final stock = (d['stock'] ?? 0).toDouble();
                               final price = (d['price'] ?? 0).toDouble();
                               final costPrice = (d['costPrice'] ?? 0).toDouble();
@@ -1481,20 +1640,7 @@ class _CashierViewState extends State<CashierView> {
                                 if (stock <= 0) return;
                                 _searchCtrl.clear();
                                 setState(() => _searchFilter = '');
-                                if (isMultiLevel) {
-                                  _showMultiLevelPicker(
-                                    productId: doc.id,
-                                    productName: prodName,
-                                    totalBaseStock: stock,
-                                    levels: multiLevels,
-                                  );
-                                } else if (isRepack) {
-                                  _showRepackPicker(
-                                    productId: doc.id,
-                                    productName: prodName,
-                                    variants: repackVariants,
-                                  );
-                                } else if (fractional) {
+                                if (fractional) {
                                   _showFractionalPicker(
                                     productId: doc.id,
                                     name: prodName,
@@ -1517,18 +1663,12 @@ class _CashierViewState extends State<CashierView> {
                                 }
                               }
 
-                              final subtitleText = isMultiLevel
-                                  ? '${multiLevels.map((e) => e['name']).join(' / ')} • Stok: ${formatQty(stock)} $unit'
-                                  : isRepack
-                                      ? 'Pecahan: ${repackVariants.map((e) => e['name']).join(', ')} • Total: ${formatQty(stock)} bks'
-                                      : '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel';
-
                               return ListTile(
                                 dense: true,
                                 onTap: addRetail,
                                 title: Text(prodName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                 subtitle: Text(
-                                  subtitleText,
+                                  '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -1538,7 +1678,7 @@ class _CashierViewState extends State<CashierView> {
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (!isMultiLevel && !isRepack && packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
+                                    if (packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
                                       OutlinedButton(
                                         style: OutlinedButton.styleFrom(
                                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1567,7 +1707,7 @@ class _CashierViewState extends State<CashierView> {
                                     ],
                                     ElevatedButton(
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: isRepack ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+                                        backgroundColor: const Color(0xFF4F46E5),
                                         foregroundColor: Colors.white,
                                         elevation: 0,
                                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1577,11 +1717,7 @@ class _CashierViewState extends State<CashierView> {
                                       ),
                                       onPressed: stock > 0 ? addRetail : null,
                                       child: Text(
-                                        isMultiLevel
-                                            ? 'Pilih Satuan'
-                                            : isRepack
-                                                ? 'Pilih Kemasan'
-                                                : (fractional ? '+ Takar' : '+ $unit'),
+                                        fractional ? '+ Takar' : '+ $unit',
                                         style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                                       ),
                                     ),
