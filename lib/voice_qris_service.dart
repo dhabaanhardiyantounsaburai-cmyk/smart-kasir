@@ -12,13 +12,43 @@ final FlutterTts _tts = FlutterTts();
 bool _ttsInitialized = false;
 
 Future<void> _ensureTtsReady() async {
-  if (_ttsInitialized) return;
   try {
     await _tts.setLanguage('id-ID');
     await _tts.setSpeechRate(kIsWeb ? 0.95 : 0.48);
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
-    _ttsInitialized = true;
+
+    // Cari & pilih suara Bahasa Indonesia asli (bukan suara Inggris baca teks Indonesia!)
+    final dynamic rawVoices = await _tts.getVoices;
+    if (rawVoices is List && rawVoices.isNotEmpty) {
+      Map<String, String>? bestVoice;
+      for (final v in rawVoices) {
+        if (v is! Map) continue;
+        final name = (v['name'] ?? '').toString();
+        final locale = (v['locale'] ?? '').toString();
+        final lowerLocale = locale.toLowerCase().replaceAll('_', '-');
+        final lowerName = name.toLowerCase();
+
+        final isIndo = lowerLocale.startsWith('id') ||
+            lowerLocale.startsWith('in-id') ||
+            lowerName.contains('indonesia') ||
+            lowerName.contains('gadis') ||
+            lowerName.contains('ardi') ||
+            lowerName.contains('id-id');
+
+        if (isIndo) {
+          bestVoice = {'name': name, 'locale': locale};
+          // Prioritaskan Google Bahasa Indonesia / Microsoft Gadis (suara paling natural!)
+          if (lowerName.contains('google') || lowerName.contains('gadis') || lowerName.contains('natural')) {
+            break;
+          }
+        }
+      }
+      if (bestVoice != null) {
+        await _tts.setVoice(bestVoice);
+        _ttsInitialized = true;
+      }
+    }
   } catch (_) {}
 }
 
