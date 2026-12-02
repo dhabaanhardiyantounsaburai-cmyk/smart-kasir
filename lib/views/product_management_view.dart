@@ -124,38 +124,56 @@ class _ProductManagementViewState extends State<ProductManagementView> {
             },
           ];
 
-    // Mode Pecahan Kemasan Manual / Repack (contoh: Gula -> 1 Kg, 1/2 Kg, 1/4 Kg)
+    // Mode Pecahan Kemasan Manual / SMART Repack (contoh: Gula 10 Kg @ Rp 100.000 -> 1/2 Kg, 1/4 Kg, dst.)
     final rawRepack = (d?['repackVariants'] as List<dynamic>? ?? []);
+    String repackBaseUnit = (d?['repackBaseUnit'] ?? 'Kg').toString();
+    if (!['Kg', 'Liter', 'Pcs'].contains(repackBaseUnit)) repackBaseUnit = 'Kg';
+    bool repackPriceIsTotal = true;
+    final repackTotalQtyCtrl = TextEditingController(
+      text: d != null && (d['repackTotalBuyQty'] ?? 0) > 0
+          ? formatQty((d['repackTotalBuyQty'] as num))
+          : '10',
+    );
+    final repackBuyPriceCtrl = TextEditingController(
+      text: d != null && (d['repackTotalBuyPrice'] ?? 0) > 0
+          ? formatRibuan(d['repackTotalBuyPrice'] as num)
+          : '',
+    );
+
     final List<Map<String, TextEditingController>> repackRows = rawRepack.isNotEmpty
         ? rawRepack.map((e) {
             final m = Map<String, dynamic>.from(e as Map);
             return {
-              'name': TextEditingController(text: (m['name'] ?? '').toString()),
+              'size': TextEditingController(text: (m['name'] ?? '').toString()),
               'stock': TextEditingController(text: formatQty((m['stock'] ?? 0) as num)),
-              'cost': TextEditingController(text: (m['costPrice'] ?? 0) > 0 ? formatRibuan(m['costPrice'] as num) : ''),
               'price': TextEditingController(text: (m['price'] ?? 0) > 0 ? formatRibuan(m['price'] as num) : ''),
             };
           }).toList()
         : [
             {
-              'name': TextEditingController(text: '1 Kg'),
-              'stock': TextEditingController(text: '5'),
-              'cost': TextEditingController(),
-              'price': TextEditingController(),
-            },
-            {
-              'name': TextEditingController(text: '1/2 Kg'),
-              'stock': TextEditingController(text: '6'),
-              'cost': TextEditingController(),
-              'price': TextEditingController(),
-            },
-            {
-              'name': TextEditingController(text: '1/4 Kg'),
+              'size': TextEditingController(text: '1/2 Kg'),
               'stock': TextEditingController(text: '4'),
-              'cost': TextEditingController(),
               'price': TextEditingController(),
             },
           ];
+
+    double parseRepackSize(String raw) {
+      final s = raw.toLowerCase().trim().replaceAll(',', '.');
+      if (s.isEmpty) return 0;
+      // Cek pecahan seperti "1/2", "1/4", "3/4"
+      final fracMatch = RegExp(r'(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)').firstMatch(s);
+      if (fracMatch != null) {
+        final numVal = double.tryParse(fracMatch.group(1)!) ?? 0;
+        final denVal = double.tryParse(fracMatch.group(2)!) ?? 1;
+        if (denVal > 0) return numVal / denVal;
+      }
+      final numMatch = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(s);
+      if (numMatch == null) return 0;
+      final val = double.tryParse(numMatch.group(1)!) ?? 0;
+      if (s.contains('ons')) return val * 0.1;
+      if (s.contains('gr') || s.contains('ml') || RegExp(r'\dg\b').hasMatch(s)) return val / 1000.0;
+      return val;
+    }
 
     final rupiahFormatter = [ThousandsSeparatorInputFormatter()];
 
@@ -578,112 +596,253 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     ]
 
                     // ================================
-                    // MODE D: PECAHAN KEMASAN MANUAL / REPACK (CONTOH: GULA 1 KG, 1/2 KG, 1/4 KG)
+                    // MODE D: SMART PECAHAN KEMASAN / REPACK (CONTOH: GULA 10 KG -> 1/2 KG, 1/4 KG)
                     // ================================
                     else if (mode == _ProductMode.repack) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Text(
-                          'Contoh Gula 10 Kg dipecah jadi kemasan siap jual: 1 Kg (stok 5), 1/2 Kg (stok 6), 1/4 Kg (stok 4) dengan harga jual masing-masing!',
-                          style: TextStyle(fontSize: 11.5, color: Color(0xFF059669), fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      for (int idx = 0; idx < repackRows.length; idx++) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Colors.grey.shade300),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
+                      Builder(
+                        builder: (context) {
+                          final buyQty = double.tryParse(repackTotalQtyCtrl.text.replaceAll(',', '.').trim()) ?? 0;
+                          final buyPriceInput = parseRupiahInput(repackBuyPriceCtrl.text);
+                          final costPerBaseUnit = repackPriceIsTotal
+                              ? (buyQty > 0 ? buyPriceInput / buyQty : 0.0)
+                              : buyPriceInput;
+                          final totalBuyPrice = repackPriceIsTotal ? buyPriceInput : (buyPriceInput * buyQty);
+
+                          double usedQty = 0;
+                          for (final r in repackRows) {
+                            final sz = parseRepackSize(r['size']!.text);
+                            final st = parseRupiahInput(r['stock']!.text);
+                            usedQty += sz * st;
+                          }
+                          final remainingQty = buyQty - usedQty;
+                          final isExceeded = buyQty > 0 && usedQty > buyQty + 0.0001;
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              // 1. Jumlah Beli + Satuan Dasar
                               Row(
                                 children: [
                                   Expanded(
                                     flex: 3,
                                     child: TextField(
-                                      controller: repackRows[idx]['name'],
-                                      decoration: InputDecoration(
-                                        labelText: 'Kemasan ${idx + 1}',
-                                        hintText: '1 Kg / 1/2 Kg',
-                                        isDense: true,
+                                      controller: repackTotalQtyCtrl,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Jumlah Beli (Kulakan)',
+                                        hintText: 'Contoh: 10',
                                       ),
+                                      onChanged: (_) => setDialogState(() {}),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     flex: 2,
-                                    child: TextField(
-                                      controller: repackRows[idx]['stock'],
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: rupiahFormatter,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Stok',
-                                        isDense: true,
-                                      ),
+                                    child: DropdownButtonFormField<String>(
+                                      value: repackBaseUnit,
+                                      decoration: const InputDecoration(labelText: 'Satuan'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Kg', child: Text('Kg')),
+                                        DropdownMenuItem(value: 'Liter', child: Text('Liter')),
+                                        DropdownMenuItem(value: 'Pcs', child: Text('Pcs')),
+                                      ],
+                                      onChanged: (v) => setDialogState(() => repackBaseUnit = v!),
                                     ),
                                   ),
-                                  if (repackRows.length > 1)
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
-                                      onPressed: () => setDialogState(() => repackRows.removeAt(idx)),
-                                    ),
                                 ],
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 10),
+
+                              // 2. Pilihan Harga Beli: Harga Total vs Harga per Kg/Liter
                               Row(
                                 children: [
                                   Expanded(
-                                    child: TextField(
-                                      controller: repackRows[idx]['cost'],
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: rupiahFormatter,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Modal Rp',
-                                        prefixText: 'Rp ',
-                                        isDense: true,
-                                      ),
+                                    child: ChoiceChip(
+                                      label: const Center(child: Text('Harga Total', style: TextStyle(fontSize: 12))),
+                                      selected: repackPriceIsTotal,
+                                      onSelected: (_) => setDialogState(() => repackPriceIsTotal = true),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: TextField(
-                                      controller: repackRows[idx]['price'],
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: rupiahFormatter,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Harga Jual Rp',
-                                        prefixText: 'Rp ',
-                                        isDense: true,
-                                      ),
+                                    child: ChoiceChip(
+                                      label: Center(child: Text('Harga per $repackBaseUnit', style: const TextStyle(fontSize: 12))),
+                                      selected: !repackPriceIsTotal,
+                                      onSelected: (_) => setDialogState(() => repackPriceIsTotal = false),
                                     ),
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: repackBuyPriceCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: rupiahFormatter,
+                                decoration: InputDecoration(
+                                  labelText: repackPriceIsTotal
+                                      ? 'Harga Beli Total (untuk ${formatQty(buyQty)} $repackBaseUnit)'
+                                      : 'Harga Beli per $repackBaseUnit',
+                                  prefixText: 'Rp ',
+                                ),
+                                onChanged: (_) => setDialogState(() {}),
+                              ),
+                              if (costPerBaseUnit > 0) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Modal otomatis: ${formatRupiah(costPerBaseUnit)} / $repackBaseUnit (Total modal: ${formatRupiah(totalBuyPrice)})',
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF0891B2)),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+
+                              // 3. Daftar Pecahan Kemasan (Smart Auto-Modal)
+                              const Text('Daftar Pecahan Kemasan:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 8),
+                              for (int idx = 0; idx < repackRows.length; idx++) ...[
+                                Builder(
+                                  builder: (_) {
+                                    final sz = parseRepackSize(repackRows[idx]['size']!.text);
+                                    final st = parseRupiahInput(repackRows[idx]['stock']!.text);
+                                    final sell = parseRupiahInput(repackRows[idx]['price']!.text);
+                                    final autoCost = sz * costPerBaseUnit;
+                                    final margin = sell - autoCost;
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: Colors.grey.shade300),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                flex: 3,
+                                                child: TextField(
+                                                  controller: repackRows[idx]['size'],
+                                                  decoration: InputDecoration(
+                                                    labelText: 'Pecahan ${idx + 1}',
+                                                    hintText: '1/2 Kg / 1/4 Kg',
+                                                    isDense: true,
+                                                  ),
+                                                  onChanged: (_) => setDialogState(() {}),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                flex: 2,
+                                                child: TextField(
+                                                  controller: repackRows[idx]['stock'],
+                                                  keyboardType: TextInputType.number,
+                                                  inputFormatters: rupiahFormatter,
+                                                  decoration: const InputDecoration(
+                                                    labelText: 'Stok',
+                                                    isDense: true,
+                                                  ),
+                                                  onChanged: (_) => setDialogState(() {}),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                flex: 3,
+                                                child: TextField(
+                                                  controller: repackRows[idx]['price'],
+                                                  keyboardType: TextInputType.number,
+                                                  inputFormatters: rupiahFormatter,
+                                                  decoration: const InputDecoration(
+                                                    labelText: 'Harga Jual',
+                                                    prefixText: 'Rp ',
+                                                    isDense: true,
+                                                  ),
+                                                  onChanged: (_) => setDialogState(() {}),
+                                                ),
+                                              ),
+                                              if (repackRows.length > 1)
+                                                IconButton(
+                                                  icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                                                  padding: EdgeInsets.zero,
+                                                  constraints: const BoxConstraints(),
+                                                  onPressed: () => setDialogState(() => repackRows.removeAt(idx)),
+                                                ),
+                                            ],
+                                          ),
+                                          if (sz > 0) ...[
+                                            const SizedBox(height: 5),
+                                            Text(
+                                              'Terpakai: ${formatQty(sz * st)} $repackBaseUnit • Modal: ${formatRupiah(autoCost)}${sell > 0 ? ' • Laba: ${formatRupiah(margin)}' : ''}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: (sell > 0 && margin < 0) ? Colors.red : Colors.grey.shade600,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                  icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                                  label: const Text('Tambah Pecahan (+)'),
+                                  onPressed: () => setDialogState(() {
+                                    repackRows.add({
+                                      'size': TextEditingController(),
+                                      'stock': TextEditingController(text: '1'),
+                                      'price': TextEditingController(),
+                                    });
+                                  }),
+                                ),
+                              ),
+
+                              // 4. SMART VALIDATION BANNER (MELEBIHI JUMLAH BELI!)
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: isExceeded
+                                      ? Colors.red.withOpacity(0.12)
+                                      : const Color(0xFF10B981).withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isExceeded
+                                        ? Colors.red.withOpacity(0.5)
+                                        : const Color(0xFF10B981).withOpacity(0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isExceeded ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
+                                      size: 18,
+                                      color: isExceeded ? Colors.red : const Color(0xFF059669),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        isExceeded
+                                            ? '⚠️ Melebihi jumlah beli! Total pecahan ${formatQty(usedQty)} $repackBaseUnit > Jumlah beli ${formatQty(buyQty)} $repackBaseUnit.'
+                                            : 'Total pecahan: ${formatQty(usedQty)} / ${formatQty(buyQty)} $repackBaseUnit (Sisa belum dipecah: ${formatQty(remainingQty.clamp(0, 999999))} $repackBaseUnit)',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: isExceeded ? Colors.red : const Color(0xFF059669),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ],
-                          ),
-                        ),
-                      ],
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                          label: const Text('Tambah Pecahan Kemasan'),
-                          onPressed: () => setDialogState(() {
-                            repackRows.add({
-                              'name': TextEditingController(),
-                              'stock': TextEditingController(text: '1'),
-                              'cost': TextEditingController(),
-                              'price': TextEditingController(),
-                            });
-                          }),
-                        ),
+                          );
+                        },
                       ),
                     ]
 
@@ -843,16 +1002,44 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       'updatedAt': FieldValue.serverTimestamp(),
                     };
                   } else if (mode == _ProductMode.repack) {
-                    final variants = repackRows
-                        .map((r) => {
-                              'name': r['name']!.text.trim(),
-                              'stock': parseRupiahInput(r['stock']!.text),
-                              'costPrice': parseRupiahInput(r['cost']!.text),
-                              'price': parseRupiahInput(r['price']!.text),
-                            })
-                        .where((m) => (m['name'] as String).isNotEmpty)
-                        .toList();
+                    final buyQty = double.tryParse(repackTotalQtyCtrl.text.replaceAll(',', '.').trim()) ?? 0;
+                    final buyPriceInput = parseRupiahInput(repackBuyPriceCtrl.text);
+                    final costPerBaseUnit = repackPriceIsTotal
+                        ? (buyQty > 0 ? buyPriceInput / buyQty : 0.0)
+                        : buyPriceInput;
+                    final totalBuyPrice = repackPriceIsTotal ? buyPriceInput : (buyPriceInput * buyQty);
+
+                    double usedQty = 0;
+                    final List<Map<String, dynamic>> variants = [];
+                    for (final r in repackRows) {
+                      final rawSize = r['size']!.text.trim();
+                      if (rawSize.isEmpty) continue;
+                      final sz = parseRepackSize(rawSize);
+                      final st = parseRupiahInput(r['stock']!.text);
+                      final sell = parseRupiahInput(r['price']!.text);
+                      usedQty += sz * st;
+                      variants.add({
+                        'name': rawSize,
+                        'sizeValue': sz,
+                        'stock': st,
+                        'costPrice': sz * costPerBaseUnit,
+                        'price': sell,
+                      });
+                    }
                     if (variants.isEmpty) return;
+
+                    if (buyQty > 0 && usedQty > buyQty + 0.0001) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            '⚠️ Total pecahan (${formatQty(usedQty)} $repackBaseUnit) melebihi jumlah beli (${formatQty(buyQty)} $repackBaseUnit)!',
+                          ),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                      return;
+                    }
+
                     double totalPacks = 0;
                     for (final v in variants) {
                       totalPacks += (v['stock'] as double);
@@ -863,6 +1050,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       'barcode': barcode,
                       'pendingReview': false,
                       'productMode': 'repack',
+                      'repackBaseUnit': repackBaseUnit,
+                      'repackTotalBuyQty': buyQty,
+                      'repackTotalBuyPrice': totalBuyPrice,
                       'repackVariants': variants,
                       'multiLevels': [],
                       'unit': 'Kemasan',

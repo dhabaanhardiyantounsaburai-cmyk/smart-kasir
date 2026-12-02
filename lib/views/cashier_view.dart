@@ -138,60 +138,24 @@ class _CashierViewState extends State<CashierView> {
     }
   }
 
-  /// Tahan transaksi saat ini agar bisa layani pelanggan berikutnya (Next Pelanggan)
+  /// Tahan transaksi saat ini langsung 1-klik otomatis (tanpa ketik nama)
   void _holdCurrentOrder() {
     if (_cart.isEmpty) return;
-    final labelCtrl = TextEditingController(text: 'Pelanggan #${_heldOrders.length + 1}');
-    showDialog(
-      context: context,
-      builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
-          children: [
-            Icon(Icons.pause_circle_outline_rounded, color: Color(0xFFF59E0B)),
-            SizedBox(width: 8),
-            Expanded(child: Text('Tahan Transaksi (Next Pelanggan)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-          ],
-        ),
-        content: TextField(
-          controller: labelCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Nama / Catatan Pelanggan (Opsional)',
-            hintText: 'Contoh: Ibu baju merah / Antrian 1',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFF59E0B),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () {
-              final label = labelCtrl.text.trim().isEmpty
-                  ? 'Pelanggan #${_heldOrders.length + 1}'
-                  : labelCtrl.text.trim();
-              setState(() {
-                _heldOrders.add(_HeldOrder(
-                  label: label,
-                  heldAt: DateTime.now(),
-                  items: List<_CashierItem>.from(_cart),
-                ));
-                _cart.clear();
-              });
-              Navigator.pop(c);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Transaksi "$label" ditahan. Silakan layani pelanggan berikutnya!'),
-                  backgroundColor: const Color(0xFFF59E0B),
-                ),
-              );
-            },
-            child: const Text('Tahan & Lanjut Berikutnya'),
-          ),
-        ],
+    final nextNum = _heldOrders.length + 1;
+    final label = 'Pelanggan Sebelumnya $nextNum';
+    setState(() {
+      _heldOrders.add(_HeldOrder(
+        label: label,
+        heldAt: DateTime.now(),
+        items: List<_CashierItem>.from(_cart),
+      ));
+      _cart.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$label ditahan. Silakan layani pelanggan berikutnya!'),
+        backgroundColor: const Color(0xFFF59E0B),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
@@ -200,8 +164,9 @@ class _CashierViewState extends State<CashierView> {
     final target = _heldOrders[index];
     setState(() {
       if (_cart.isNotEmpty) {
+        final nextNum = _heldOrders.length + 1;
         _heldOrders.add(_HeldOrder(
-          label: 'Pelanggan #${_heldOrders.length + 1}',
+          label: 'Pelanggan Sebelumnya $nextNum',
           heldAt: DateTime.now(),
           items: List<_CashierItem>.from(_cart),
         ));
@@ -1318,333 +1283,359 @@ class _CashierViewState extends State<CashierView> {
         .orderBy('name')
         .snapshots();
 
-    return Padding(
-      padding: const EdgeInsets.all(14.0),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: StreamBuilder<QuerySnapshot>(
-                stream: prodRef,
-                builder: (context, snap) {
-                  final allDocs = snap.data?.docs ?? [];
-                  final filteredDocs = _searchFilter.isEmpty
-                      ? <QueryDocumentSnapshot>[]
-                      : allDocs.where((doc) {
-                          final d = doc.data() as Map<String, dynamic>;
-                          final n = (d['name'] ?? '').toString().toLowerCase();
-                          final b = (d['barcode'] ?? '').toString().toLowerCase();
-                          return n.contains(_searchFilter) || b.contains(_searchFilter);
-                        }).toList();
+    final isWide = MediaQuery.of(context).size.width >= 1020;
 
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 1. BAR PENCARIAN & SCAN BARCODE
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _searchCtrl,
-                              decoration: InputDecoration(
-                                hintText: 'Cari nama barang / tembak barcode...',
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                suffixIcon: _searchFilter.isNotEmpty
-                                    ? IconButton(
-                                        icon: const Icon(Icons.clear_rounded, size: 18),
+    final heldOrdersPanel = _heldOrders.isEmpty
+        ? const SizedBox.shrink()
+        : Container(
+            width: isWide ? 240 : double.infinity,
+            margin: isWide ? const EdgeInsets.only(right: 12) : const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.amber.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.amber.withOpacity(0.45)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.pause_circle_filled_rounded, size: 18, color: Color(0xFFD97706)),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Antrian Tertahan (${_heldOrders.length})',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFFB45309)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (isWide)
+                  Column(
+                    children: List.generate(_heldOrders.length, (idx) {
+                      final h = _heldOrders[idx];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                          title: Text(h.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                          subtitle: Text('${h.items.length} item • ${formatRupiah(h.totalPrice)}', style: const TextStyle(fontSize: 11)),
+                          onTap: () => _resumeHeldOrder(idx),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16, color: Colors.redAccent),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: () => setState(() => _heldOrders.removeAt(idx)),
+                          ),
+                        ),
+                      );
+                    }),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: List.generate(_heldOrders.length, (idx) {
+                      final h = _heldOrders[idx];
+                      return InputChip(
+                        avatar: const Icon(Icons.play_arrow_rounded, size: 16, color: Color(0xFFB45309)),
+                        label: Text(
+                          '${h.label} (${formatRupiah(h.totalPrice)})',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        onPressed: () => _resumeHeldOrder(idx),
+                        onDeleted: () => setState(() => _heldOrders.removeAt(idx)),
+                      );
+                    }),
+                  ),
+              ],
+            ),
+          );
+
+    final mainKasirCard = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: StreamBuilder<QuerySnapshot>(
+          stream: prodRef,
+          builder: (context, snap) {
+            final allDocs = snap.data?.docs ?? [];
+            final filteredDocs = _searchFilter.isEmpty
+                ? <QueryDocumentSnapshot>[]
+                : allDocs.where((doc) {
+                    final d = doc.data() as Map<String, dynamic>;
+                    final n = (d['name'] ?? '').toString().toLowerCase();
+                    final b = (d['barcode'] ?? '').toString().toLowerCase();
+                    return n.contains(_searchFilter) || b.contains(_searchFilter);
+                  }).toList();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. BAR PENCARIAN & SCAN BARCODE
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        decoration: InputDecoration(
+                          hintText: 'Cari nama barang / tembak barcode...',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _searchFilter.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear_rounded, size: 18),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchFilter = '');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        ),
+                        onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
+                        onSubmitted: (val) {
+                          if (val.trim().isNotEmpty) {
+                            _handleBarcodeScanned(val.trim());
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0EA5E9),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                      label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
+                      onPressed: () async {
+                        final scanned = await showCameraBarcodeScanner(context);
+                        if (scanned != null && scanned.isNotEmpty) {
+                          await _handleBarcodeScanned(scanned);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+
+                // 2. HASIL PENCARIAN INSTAN (HANYA MUNCUL SAAT USER MENGETIK)
+                if (_searchFilter.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.45)),
+                    ),
+                    child: filteredDocs.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Center(
+                              child: Text(
+                                'Barang tidak ditemukan. Tekan Enter jika ini barcode barang baru.',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: filteredDocs.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (context, i) {
+                              final doc = filteredDocs[i];
+                              final d = doc.data() as Map<String, dynamic>;
+                              final prodName = (d['name'] ?? '').toString();
+                              final prodMode = (d['productMode'] ?? '').toString();
+                              final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
+                                  .map((e) => Map<String, dynamic>.from(e as Map))
+                                  .toList();
+                              final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
+                                  .map((e) => Map<String, dynamic>.from(e as Map))
+                                  .toList();
+                              final isMultiLevel = prodMode == 'multilevel' && multiLevels.isNotEmpty;
+                              final isRepack = prodMode == 'repack' && repackVariants.isNotEmpty;
+
+                              final stock = (d['stock'] ?? 0).toDouble();
+                              final price = (d['price'] ?? 0).toDouble();
+                              final costPrice = (d['costPrice'] ?? 0).toDouble();
+                              final unit = (d['unit'] ?? 'Pcs').toString();
+                              final packUnit = (d['packUnit'] ?? 'Pak').toString();
+                              final packQty = (d['packQty'] ?? 0).toDouble();
+                              final packSellPrice = (d['packSellPrice'] ?? 0).toDouble();
+                              final packBuyPrice = (d['packBuyPrice'] ?? 0).toDouble();
+                              final fractional = isFractionalUnit(unit);
+                              final effectivePackUnit = packUnit.isNotEmpty ? packUnit : 'Dus';
+                              final stockLabel = formatStockDisplay(
+                                stock: stock,
+                                unit: unit,
+                                packUnit: packQty > 1 ? effectivePackUnit : '',
+                                packQty: packQty,
+                              );
+
+                              void addRetail() {
+                                if (stock <= 0) return;
+                                _searchCtrl.clear();
+                                setState(() => _searchFilter = '');
+                                if (isMultiLevel) {
+                                  _showMultiLevelPicker(
+                                    productId: doc.id,
+                                    productName: prodName,
+                                    totalBaseStock: stock,
+                                    levels: multiLevels,
+                                  );
+                                } else if (isRepack) {
+                                  _showRepackPicker(
+                                    productId: doc.id,
+                                    productName: prodName,
+                                    variants: repackVariants,
+                                  );
+                                } else if (fractional) {
+                                  _showFractionalPicker(
+                                    productId: doc.id,
+                                    name: prodName,
+                                    unit: unit,
+                                    price: price,
+                                    costPrice: costPrice,
+                                    maxStock: stock,
+                                  );
+                                } else {
+                                  _addToCart(
+                                    productId: doc.id,
+                                    name: prodName,
+                                    unit: unit,
+                                    price: price,
+                                    costPrice: costPrice,
+                                    qtyToAdd: 1,
+                                    stockPerQty: 1,
+                                    maxStock: stock,
+                                  );
+                                }
+                              }
+
+                              final subtitleText = isMultiLevel
+                                  ? '${multiLevels.map((e) => e['name']).join(' / ')} • Stok: ${formatQty(stock)} $unit'
+                                  : isRepack
+                                      ? 'Pecahan: ${repackVariants.map((e) => e['name']).join(', ')} • Total: ${formatQty(stock)} bks'
+                                      : '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel';
+
+                              return ListTile(
+                                dense: true,
+                                onTap: addRetail,
+                                title: Text(prodName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                subtitle: Text(
+                                  subtitleText,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
+                                  ),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (!isMultiLevel && !isRepack && packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
                                         onPressed: () {
                                           _searchCtrl.clear();
                                           setState(() => _searchFilter = '');
+                                          _addToCart(
+                                            productId: doc.id,
+                                            name: '$prodName (1 $effectivePackUnit)',
+                                            unit: effectivePackUnit,
+                                            price: packSellPrice,
+                                            costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
+                                            qtyToAdd: 1,
+                                            stockPerQty: packQty,
+                                            maxStock: stock,
+                                            suffixKey: 'pack',
+                                          );
                                         },
-                                      )
-                                    : null,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                              ),
-                              onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
-                              onSubmitted: (val) {
-                                if (val.trim().isNotEmpty) {
-                                  _handleBarcodeScanned(val.trim());
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF0EA5E9),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-                            label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
-                            onPressed: () async {
-                              final scanned = await showCameraBarcodeScanner(context);
-                              if (scanned != null && scanned.isNotEmpty) {
-                                await _handleBarcodeScanned(scanned);
-                              }
+                                        child: Text('+ $effectivePackUnit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: isRepack ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                      onPressed: stock > 0 ? addRetail : null,
+                                      child: Text(
+                                        isMultiLevel
+                                            ? 'Pilih Satuan'
+                                            : isRepack
+                                                ? 'Pilih Kemasan'
+                                                : (fractional ? '+ Takar' : '+ $unit'),
+                                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
                             },
                           ),
-                        ],
-                      ),
+                  ),
+                ],
 
-                      // 2. HASIL PENCARIAN INSTAN (HANYA MUNCUL SAAT USER MENGETIK)
-                      if (_searchFilter.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          constraints: const BoxConstraints(maxHeight: 240),
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.45)),
-                          ),
-                          child: filteredDocs.isEmpty
-                              ? const Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: Center(
-                                    child: Text(
-                                      'Barang tidak ditemukan. Tekan Enter jika ini barcode barang baru.',
-                                      style: TextStyle(fontSize: 13),
-                                    ),
-                                  ),
-                                )
-                              : ListView.separated(
-                                  shrinkWrap: true,
-                                  itemCount: filteredDocs.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (context, i) {
-                                    final doc = filteredDocs[i];
-                                    final d = doc.data() as Map<String, dynamic>;
-                                    final prodName = (d['name'] ?? '').toString();
-                                    final prodMode = (d['productMode'] ?? '').toString();
-                                    final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
-                                        .map((e) => Map<String, dynamic>.from(e as Map))
-                                        .toList();
-                                    final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
-                                        .map((e) => Map<String, dynamic>.from(e as Map))
-                                        .toList();
-                                    final isMultiLevel = prodMode == 'multilevel' && multiLevels.isNotEmpty;
-                                    final isRepack = prodMode == 'repack' && repackVariants.isNotEmpty;
+                const SizedBox(height: 12),
 
-                                    final stock = (d['stock'] ?? 0).toDouble();
-                                    final price = (d['price'] ?? 0).toDouble();
-                                    final costPrice = (d['costPrice'] ?? 0).toDouble();
-                                    final unit = (d['unit'] ?? 'Pcs').toString();
-                                    final packUnit = (d['packUnit'] ?? 'Pak').toString();
-                                    final packQty = (d['packQty'] ?? 0).toDouble();
-                                    final packSellPrice = (d['packSellPrice'] ?? 0).toDouble();
-                                    final packBuyPrice = (d['packBuyPrice'] ?? 0).toDouble();
-                                    final fractional = isFractionalUnit(unit);
-                                    final effectivePackUnit = packUnit.isNotEmpty ? packUnit : 'Dus';
-                                    final stockLabel = formatStockDisplay(
-                                      stock: stock,
-                                      unit: unit,
-                                      packUnit: packQty > 1 ? effectivePackUnit : '',
-                                      packQty: packQty,
-                                    );
-
-                                    void addRetail() {
-                                      if (stock <= 0) return;
-                                      _searchCtrl.clear();
-                                      setState(() => _searchFilter = '');
-                                      if (isMultiLevel) {
-                                        _showMultiLevelPicker(
-                                          productId: doc.id,
-                                          productName: prodName,
-                                          totalBaseStock: stock,
-                                          levels: multiLevels,
-                                        );
-                                      } else if (isRepack) {
-                                        _showRepackPicker(
-                                          productId: doc.id,
-                                          productName: prodName,
-                                          variants: repackVariants,
-                                        );
-                                      } else if (fractional) {
-                                        _showFractionalPicker(
-                                          productId: doc.id,
-                                          name: prodName,
-                                          unit: unit,
-                                          price: price,
-                                          costPrice: costPrice,
-                                          maxStock: stock,
-                                        );
-                                      } else {
-                                        _addToCart(
-                                          productId: doc.id,
-                                          name: prodName,
-                                          unit: unit,
-                                          price: price,
-                                          costPrice: costPrice,
-                                          qtyToAdd: 1,
-                                          stockPerQty: 1,
-                                          maxStock: stock,
-                                        );
-                                      }
-                                    }
-
-                                    final subtitleText = isMultiLevel
-                                        ? '${multiLevels.map((e) => e['name']).join(' / ')} • Stok: ${formatQty(stock)} $unit'
-                                        : isRepack
-                                            ? 'Pecahan: ${repackVariants.map((e) => e['name']).join(', ')} • Total: ${formatQty(stock)} bks'
-                                            : '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel';
-
-                                    return ListTile(
-                                      dense: true,
-                                      onTap: addRetail,
-                                      title: Text(prodName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                      subtitle: Text(
-                                        subtitleText,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: stock <= 0 ? Colors.red : const Color(0xFF10B981),
-                                        ),
-                                      ),
-                                      trailing: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (!isMultiLevel && !isRepack && packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                                minimumSize: Size.zero,
-                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                              ),
-                                              onPressed: () {
-                                                _searchCtrl.clear();
-                                                setState(() => _searchFilter = '');
-                                                _addToCart(
-                                                  productId: doc.id,
-                                                  name: '$prodName (1 $effectivePackUnit)',
-                                                  unit: effectivePackUnit,
-                                                  price: packSellPrice,
-                                                  costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
-                                                  qtyToAdd: 1,
-                                                  stockPerQty: packQty,
-                                                  maxStock: stock,
-                                                  suffixKey: 'pack',
-                                                );
-                                              },
-                                              child: Text('+ $effectivePackUnit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                            ),
-                                            const SizedBox(width: 6),
-                                          ],
-                                          ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: isRepack ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
-                                              foregroundColor: Colors.white,
-                                              elevation: 0,
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                              minimumSize: Size.zero,
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                            ),
-                                            onPressed: stock > 0 ? addRetail : null,
-                                            child: Text(
-                                              isMultiLevel
-                                                  ? 'Pilih Satuan'
-                                                  : isRepack
-                                                      ? 'Pilih Kemasan'
-                                                      : (fractional ? '+ Takar' : '+ $unit'),
-                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
+                // 3. HEADER DAFTAR BELANJA + TOMBOL TAHAN (NEXT PELANGGAN 1-KLIK)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Daftar Belanja ($_totalLineItems item)',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ],
-
-                      // 2B. ANTRIAN TERTAHAN (NEXT PELANGGAN / HOLD)
-                      if (_heldOrders.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withOpacity(0.14),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.amber.withOpacity(0.45)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '⏳ Antrian Tertahan (${_heldOrders.length}) — Ketuk untuk lanjutkan:',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
-                              ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: List.generate(_heldOrders.length, (idx) {
-                                  final h = _heldOrders[idx];
-                                  return InputChip(
-                                    avatar: const Icon(Icons.play_arrow_rounded, size: 16, color: Color(0xFFB45309)),
-                                    label: Text(
-                                      '${h.label} (${h.items.length} item • ${formatRupiah(h.totalPrice)})',
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                                    ),
-                                    onPressed: () => _resumeHeldOrder(idx),
-                                    onDeleted: () => setState(() => _heldOrders.removeAt(idx)),
-                                  );
-                                }),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-
-                      const SizedBox(height: 12),
-
-                      // 3. HEADER DAFTAR BELANJA + TOMBOL TAHAN (NEXT PELANGGAN)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    ),
+                    if (_cart.isNotEmpty)
+                      Wrap(
+                        spacing: 4,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Daftar Belanja ($_totalLineItems item)',
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                          if (_cart.isNotEmpty)
-                            Wrap(
-                              spacing: 4,
-                              children: [
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: const Color(0xFFD97706),
-                                    side: const BorderSide(color: Color(0xFFF59E0B)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                  icon: const Icon(Icons.pause_circle_outline_rounded, size: 16),
-                                  label: const Text('Next Pelanggan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                  onPressed: _holdCurrentOrder,
-                                ),
-                                TextButton.icon(
-                                  icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
-                                  label: const Text('Hapus', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
-                                  onPressed: () => setState(() => _cart.clear()),
-                                ),
-                              ],
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFD97706),
+                              side: const BorderSide(color: Color(0xFFF59E0B)),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             ),
+                            icon: const Icon(Icons.pause_circle_outline_rounded, size: 16),
+                            label: const Text('Next Pelanggan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            onPressed: _holdCurrentOrder,
+                          ),
+                          TextButton.icon(
+                            icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
+                            label: const Text('Hapus', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                            onPressed: () => setState(() => _cart.clear()),
+                          ),
                         ],
                       ),
-                      const Divider(),
+                  ],
+                ),
+                const Divider(),
 
                       // 4. ISI DAFTAR BELANJA (BISA +/- ATAU KETIK ANGKA LANGSUNG)
                       Expanded(
@@ -1816,9 +1807,31 @@ class _CashierViewState extends State<CashierView> {
                 },
               ),
             ),
-          ),
-        ),
-      ),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.all(14.0),
+      child: isWide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_heldOrders.isNotEmpty) heldOrdersPanel,
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 960),
+                      child: mainKasirCard,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                if (_heldOrders.isNotEmpty) heldOrdersPanel,
+                Expanded(child: mainKasirCard),
+              ],
+            ),
     );
   }
 }
