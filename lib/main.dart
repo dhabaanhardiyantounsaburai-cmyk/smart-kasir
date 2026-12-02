@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -16,6 +17,29 @@ import 'views/history_view.dart';
 import 'views/cashbook_view.dart';
 import 'views/product_management_view.dart';
 import 'views/staff_and_profile_views.dart';
+import 'views/global_branch_dashboard_view.dart';
+import 'views/super_admin_view.dart';
+
+bool isStoreSubscriptionBlocked(Map<String, dynamic> storeData, {bool isSuperAdmin = false}) {
+  if (isSuperAdmin) return false;
+  final status = (storeData['subscriptionStatus'] ?? 'active').toString().toLowerCase();
+  if (status == 'suspended') return true;
+  final expiryTs = storeData['subscriptionExpiry'] as Timestamp?;
+  if (expiryTs != null && DateTime.now().isAfter(expiryTs.toDate())) return true;
+  return false;
+}
+
+bool isVersionOlder(String current, String minimum) {
+  final cParts = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+  final mParts = minimum.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+  for (int i = 0; i < 3; i++) {
+    final cv = i < cParts.length ? cParts[i] : 0;
+    final mv = i < mParts.length ? mParts[i] : 0;
+    if (cv < mv) return true;
+    if (cv > mv) return false;
+  }
+  return false;
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -515,17 +539,26 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
       final user = userCredential.user;
 
       if (user != null) {
-        final storeDoc = await FirebaseFirestore.instance.collection('stores').doc(user.uid).get();
+        final storeRef = FirebaseFirestore.instance.collection('stores').doc(user.uid);
+        final storeDoc = await storeRef.get();
         if (!storeDoc.exists) {
-          await FirebaseFirestore.instance.collection('stores').doc(user.uid).set({
+          await storeRef.set({
+            'ownerUid': user.uid,
             'ownerEmail': user.email,
             'storeName': 'Toko Saya',
             'address': '',
             'phone': '',
             'logoBase64': '',
             'logoUrl': '',
+            'subscriptionStatus': 'active',
+            'subscriptionPlan': 'Trial',
             'createdAt': FieldValue.serverTimestamp(),
           });
+        } else {
+          final d = storeDoc.data();
+          if (d != null && (d['ownerUid'] ?? '').toString().isEmpty) {
+            await storeRef.update({'ownerUid': user.uid});
+          }
         }
 
         if (mounted) {
@@ -686,7 +719,85 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       }
 
       final ownerId = matchedStore.id;
-      final realStoreName = (matchedStore.data() as Map<String, dynamic>)['storeName'] ?? storeName;
+      final matchedStoreData = matchedStore.data() as Map<String, dynamic>;
+      final realStoreName = matchedStoreData['storeName'] ?? storeName;
+
+      // CEK STATUS LANGGANAN TOKO
+      if (isStoreSubscriptionBlocked(matchedStoreData)) {
+        throw '⛔ Masa aktif langganan toko "$realStoreName" telah berakhir / dinonaktifkan.\nSilakan hubungi Owner untuk perpanjangan ke RYU Studio.';
+      }
+
+      // CEK LISENSI TABLET BUNDLING (Jika diaktifkan oleh Super Admin RYU Studio)
+      final myDeviceId = await getOrCreateDeviceId();
+      try {
+        final licDoc = await FirebaseFirestore.instance.collection('app_config').doc('licensing').get();
+        final requireAct = licDoc.exists && (licDoc.data()?['requireDeviceActivation'] == true);
+        if (requireAct) {
+          final devDoc = await FirebaseFirestore.instance.collection('licensed_devices').doc(myDeviceId).get();
+          final isLicensed = devDoc.exists && (devDoc.data()?['active'] != false);
+          if (!isLicensed) {
+            if (mounted) {
+              setState(() => _debugLog += '\n⛔ Perangkat belum teraktivasi lisensi RYU Studio!');
+              await showDialog(
+                context: context,
+                builder: (c) => AlertDialog(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  title: const Row(
+                    children: [
+                      Icon(Icons.tablet_android_rounded, color: Colors.redAccent),
+                      SizedBox(width: 8),
+                      Expanded(child: Text('Perangkat Belum Teraktivasi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                    ],
+                  ),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Perangkat ini belum terdaftar sebagai Tablet Bundling resmi RYU Studio.\nKirimkan ID Perangkat di bawah ini ke Admin RYU Studio untuk aktivasi:',
+                        style: TextStyle(fontSize: 13, height: 1.4),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SelectableText(
+                                myDeviceId,
+                                style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              tooltip: 'Salin ID',
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(text: myDeviceId));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('ID Perangkat disalin!')),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    ElevatedButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
+                  ],
+                ),
+              );
+            }
+            return;
+          }
+        }
+      } catch (_) {}
 
       setState(() => _debugLog += '✅ Toko ditemukan: "$realStoreName"\nMengecek staff...\n');
 
@@ -733,7 +844,6 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final staffDocId = matchedStaffDoc.id;
 
       // SINGLE-DEVICE LOCK (Khusus Admin & Kasir: 1 akun hanya bisa login di 1 perangkat)
-      final myDeviceId = await getOrCreateDeviceId();
       final activeDeviceId = (staffData['activeDeviceId'] ?? '').toString().trim();
       final activePlatform = (staffData['devicePlatform'] ?? 'Perangkat lain').toString();
 
@@ -982,19 +1092,142 @@ class OwnerDashboardShell extends StatefulWidget {
 
 class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   int _selectedIndex = 0;
+  late String _activeStoreId;
+  bool _isGlobalMode = false;
   StreamSubscription<QuerySnapshot>? _txSub;
   bool _txListenerInitialized = false;
   int _unreadTxCount = 0;
   Map<String, dynamic> _latestStoreData = {};
 
+  bool get _isSuperAdmin =>
+      (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase() == kSuperAdminEmail.toLowerCase();
+
   @override
   void initState() {
     super.initState();
+    _activeStoreId = widget.ownerId;
+    _ensureOwnerUidBackfill();
     _startTransactionNotificationListener();
-    QrisOwnerBridge.startForOwner(widget.ownerId);
+    QrisOwnerBridge.startForOwner(_activeStoreId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkForAppUpdate(context);
     });
+  }
+
+  Future<void> _ensureOwnerUidBackfill() async {
+    try {
+      final ref = FirebaseFirestore.instance.collection('stores').doc(widget.ownerId);
+      final doc = await ref.get();
+      if (doc.exists && (doc.data()?['ownerUid'] ?? '').toString().isEmpty) {
+        await ref.update({'ownerUid': widget.ownerId});
+      }
+    } catch (_) {}
+  }
+
+  void _switchBranch(String storeId) {
+    setState(() {
+      _activeStoreId = storeId;
+      _isGlobalMode = false;
+      _selectedIndex = 0;
+      _unreadTxCount = 0;
+    });
+    _txSub?.cancel();
+    _txListenerInitialized = false;
+    _startTransactionNotificationListener();
+    QrisOwnerBridge.startForOwner(_activeStoreId);
+  }
+
+  void _showAddBranchDialog() {
+    final nameCtrl = TextEditingController();
+    final addrCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.add_business_rounded, color: Color(0xFF0891B2)),
+            SizedBox(width: 8),
+            Expanded(child: Text('Tambah Toko / Cabang Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Toko / Cabang',
+                  hintText: 'Contoh: Toko Riyo Cabang 2',
+                  prefixIcon: Icon(Icons.storefront_rounded),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: addrCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alamat Cabang (Opsional)',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'No HP / WA Cabang (Opsional)',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0891B2),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Buat Cabang'),
+            onPressed: () async {
+              final bName = nameCtrl.text.trim();
+              if (bName.isEmpty) return;
+              final newRef = await FirebaseFirestore.instance.collection('stores').add({
+                'ownerUid': widget.ownerId,
+                'ownerEmail': FirebaseAuth.instance.currentUser?.email ?? '',
+                'storeName': bName,
+                'address': addrCtrl.text.trim(),
+                'phone': phoneCtrl.text.trim(),
+                'logoBase64': '',
+                'logoUrl': '',
+                'isBranch': true,
+                'subscriptionStatus': 'active',
+                'subscriptionPlan': 'Enterprise',
+                'createdAt': FieldValue.serverTimestamp(),
+              });
+              if (c.mounted) Navigator.pop(c);
+              _switchBranch(newRef.id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Cabang "$bName" berhasil dibuat!'),
+                    backgroundColor: const Color(0xFF10B981),
+                  ),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1007,7 +1240,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   void _startTransactionNotificationListener() {
     _txSub = FirebaseFirestore.instance
         .collection('stores')
-        .doc(widget.ownerId)
+        .doc(_activeStoreId)
         .collection('transactions')
         .orderBy('createdAt', descending: true)
         .limit(10)
@@ -1259,245 +1492,423 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = MediaQuery.of(context).size.width < 860;
 
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
-      builder: (context, storeSnap) {
-        final storeData = storeSnap.hasData && storeSnap.data!.exists
-            ? (storeSnap.data!.data() as Map<String, dynamic>)
-            : <String, dynamic>{};
-        _latestStoreData = storeData;
-        final storeName = (storeData['storeName'] ?? 'Toko Saya').toString();
-        final storeAddress = (storeData['address'] ?? '').toString();
-        final storePhone = (storeData['phone'] ?? '').toString();
-        final logoBase64 = (storeData['logoBase64'] ?? '').toString();
-        final logoUrl = (storeData['logoUrl'] ?? '').toString();
-        final qrisPayload = (storeData['qrisPayload'] ?? '').toString();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('stores')
+          .where('ownerUid', isEqualTo: widget.ownerId)
+          .snapshots(),
+      builder: (context, branchesSnap) {
+        final branchDocs = branchesSnap.data?.docs ?? [];
 
-        final screens = [
-          OwnerDashboardHomeView(
-            ownerId: widget.ownerId,
-            storeName: storeName,
-            storeAddress: storeAddress,
-            storePhone: storePhone,
-            logoBase64: logoBase64,
-            logoUrl: logoUrl,
-            onNavigate: _navigateTo,
-          ),
-          CashierView(
-            ownerId: widget.ownerId,
-            storeName: storeName,
-            storeAddress: storeAddress,
-            storePhone: storePhone,
-            logoBase64: logoBase64,
-            logoUrl: logoUrl,
-            qrisPayload: qrisPayload,
-            cashierName: 'Owner',
-          ),
-          TransactionHistoryView(
-            ownerId: widget.ownerId,
-            storeName: storeName,
-            storeAddress: storeAddress,
-            storePhone: storePhone,
-            logoBase64: logoBase64,
-            logoUrl: logoUrl,
-          ),
-          CashbookView(ownerId: widget.ownerId),
-          ProductManagementView(ownerId: widget.ownerId),
-          StaffManagementView(ownerId: widget.ownerId),
-          StoreProfileView(ownerId: widget.ownerId),
-        ];
+        return StreamBuilder<DocumentSnapshot>(
+          stream: FirebaseFirestore.instance.collection('stores').doc(_activeStoreId).snapshots(),
+          builder: (context, storeSnap) {
+            final storeData = storeSnap.hasData && storeSnap.data!.exists
+                ? (storeSnap.data!.data() as Map<String, dynamic>)
+                : <String, dynamic>{};
+            _latestStoreData = storeData;
+            final storeName = (storeData['storeName'] ?? 'Toko Saya').toString();
+            final storeAddress = (storeData['address'] ?? '').toString();
+            final storePhone = (storeData['phone'] ?? '').toString();
+            final logoBase64 = (storeData['logoBase64'] ?? '').toString();
+            final logoUrl = (storeData['logoUrl'] ?? '').toString();
+            final qrisPayload = (storeData['qrisPayload'] ?? '').toString();
 
-        return Scaffold(
-          appBar: AppBar(
-            title: StoreHeaderTitle(
-              storeName: storeName,
-              logoBase64: logoBase64,
-              logoUrl: logoUrl,
-              roleLabel: 'OWNER',
-              roleColor: const Color(0xFF4F46E5),
-              subtitle: _menuTitles[_selectedIndex],
-            ),
-            actions: [
-              // Lonceng Notifikasi Real-Time + Badge Barang Menggantung
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('stores')
-                    .doc(widget.ownerId)
-                    .collection('products')
-                    .where('pendingReview', isEqualTo: true)
-                    .snapshots(),
-                builder: (context, pSnap) {
-                  final pendingCount = pSnap.data?.docs.length ?? 0;
-                  final totalBadge = _unreadTxCount + pendingCount;
-                  return IconButton(
-                    tooltip: 'Notifikasi Transaksi & Barang Menggantung',
-                    onPressed: () => _openNotificationsSheet(
-                      storeName: storeName,
-                      storeAddress: storeAddress,
-                      storePhone: storePhone,
-                      logoBase64: logoBase64,
-                      logoUrl: logoUrl,
-                    ),
-                    icon: Badge(
-                      isLabelVisible: totalBadge > 0,
-                      label: Text('$totalBadge'),
-                      child: const Icon(Icons.notifications_rounded),
-                    ),
-                  );
-                },
-              ),
-              IconButton(
-                icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-                tooltip: 'Ganti Tema',
-                onPressed: widget.toggleTheme,
-              ),
-              IconButton(
-                icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
-                tooltip: 'Logout',
-                onPressed: () async {
-                  await FirebaseAuth.instance.signOut();
-                  if (!kIsWeb) {
-                    try {
-                      await GoogleSignIn().signOut();
-                    } catch (_) {}
-                  }
-                  if (mounted) {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => LoginSelectionScreen(
-                          toggleTheme: widget.toggleTheme,
-                          isDarkMode: widget.isDarkMode,
-                        ),
-                      ),
-                      (route) => false,
-                    );
-                  }
-                },
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-          drawer: isMobile
-              ? Drawer(
-                  child: SafeArea(
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(20),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(colors: [Color(0xFF0A1632), Color(0xFF0891B2)]),
-                          ),
-                          child: Row(
-                            children: [
-                              StoreLogoWidget(
-                                logoBase64: logoBase64,
-                                logoUrl: logoUrl,
-                                size: 48,
-                                borderRadius: 12,
-                                fallbackBgColor: Colors.white.withOpacity(0.18),
-                                fallbackIconColor: Colors.white,
+            // CEK LANGGANAN TOKO (Super Admin tidak pernah dikunci)
+            if (storeSnap.hasData && isStoreSubscriptionBlocked(storeData, isSuperAdmin: _isSuperAdmin)) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: StoreHeaderTitle(
+                    storeName: storeName,
+                    logoBase64: logoBase64,
+                    logoUrl: logoUrl,
+                    roleLabel: 'NONAKTIF',
+                    roleColor: Colors.redAccent,
+                    subtitle: 'Langganan Berakhir',
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                      onPressed: () async {
+                        await FirebaseAuth.instance.signOut();
+                        if (mounted) {
+                          Navigator.pushAndRemoveUntil(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => LoginSelectionScreen(
+                                toggleTheme: widget.toggleTheme,
+                                isDarkMode: widget.isDarkMode,
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
-                                    const Text('OWNER MENU', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
-                                  ],
-                                ),
+                            ),
+                            (route) => false,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.lock_clock_rounded, size: 56, color: Colors.redAccent),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Masa Aktif Langganan Berakhir',
+                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Akses untuk toko "$storeName" sedang dinonaktifkan sementara. Tenang, seluruh data barang, stok, dan keuangan Anda 100% aman.\n\nHubungi Admin RYU Studio untuk perpanjangan langganan.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600, height: 1.45),
                               ),
                             ],
                           ),
                         ),
-                        Expanded(
-                          child: ListView.builder(
-                            itemCount: _menuTitles.length,
-                            itemBuilder: (context, idx) {
-                              final selected = _selectedIndex == idx;
-                              return ListTile(
-                                leading: Icon(_menuIcons[idx], color: selected ? const Color(0xFF4F46E5) : null),
-                                title: Text(
-                                  _menuTitles[idx],
-                                  style: TextStyle(
-                                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                                    color: selected ? const Color(0xFF4F46E5) : null,
-                                  ),
-                                ),
-                                selected: selected,
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  _navigateTo(idx);
-                                },
-                              );
-                            },
-                          ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            final screens = [
+              OwnerDashboardHomeView(
+                key: ValueKey('dash_$_activeStoreId'),
+                ownerId: _activeStoreId,
+                storeName: storeName,
+                storeAddress: storeAddress,
+                storePhone: storePhone,
+                logoBase64: logoBase64,
+                logoUrl: logoUrl,
+                onNavigate: _navigateTo,
+              ),
+              CashierView(
+                key: ValueKey('kasir_$_activeStoreId'),
+                ownerId: _activeStoreId,
+                storeName: storeName,
+                storeAddress: storeAddress,
+                storePhone: storePhone,
+                logoBase64: logoBase64,
+                logoUrl: logoUrl,
+                qrisPayload: qrisPayload,
+                cashierName: 'Owner',
+              ),
+              TransactionHistoryView(
+                key: ValueKey('hist_$_activeStoreId'),
+                ownerId: _activeStoreId,
+                storeName: storeName,
+                storeAddress: storeAddress,
+                storePhone: storePhone,
+                logoBase64: logoBase64,
+                logoUrl: logoUrl,
+              ),
+              CashbookView(key: ValueKey('cash_$_activeStoreId'), ownerId: _activeStoreId),
+              ProductManagementView(key: ValueKey('prod_$_activeStoreId'), ownerId: _activeStoreId),
+              StaffManagementView(key: ValueKey('staff_$_activeStoreId'), ownerId: _activeStoreId),
+              StoreProfileView(key: ValueKey('prof_$_activeStoreId'), ownerId: _activeStoreId),
+            ];
+
+            final activeBody = _isGlobalMode
+                ? GlobalBranchDashboardView(
+                    ownerUid: widget.ownerId,
+                    branches: branchDocs,
+                    onSelectBranch: _switchBranch,
+                    onAddBranch: _showAddBranchDialog,
+                  )
+                : screens[_selectedIndex];
+
+            return Scaffold(
+              appBar: AppBar(
+                title: StoreHeaderTitle(
+                  storeName: _isGlobalMode ? 'Semua Cabang (Global)' : storeName,
+                  logoBase64: _isGlobalMode ? '' : logoBase64,
+                  logoUrl: _isGlobalMode ? '' : logoUrl,
+                  roleLabel: _isGlobalMode ? 'GLOBAL' : 'OWNER',
+                  roleColor: _isGlobalMode ? const Color(0xFF0891B2) : const Color(0xFF4F46E5),
+                  subtitle: _isGlobalMode
+                      ? '${branchDocs.length} Toko / Cabang'
+                      : _menuTitles[_selectedIndex],
+                ),
+                actions: [
+                  // PEMILIH CABANG / MULTI-TOKO
+                  PopupMenuButton<String>(
+                    tooltip: 'Ganti Cabang / Pantauan Global',
+                    icon: const Icon(Icons.store_mall_directory_rounded, color: Color(0xFF0891B2)),
+                    onSelected: (val) {
+                      if (val == '__global__') {
+                        setState(() => _isGlobalMode = true);
+                      } else if (val == '__add_branch__') {
+                        _showAddBranchDialog();
+                      } else {
+                        _switchBranch(val);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: '__global__',
+                        child: Row(
+                          children: [
+                            Icon(Icons.public_rounded, size: 18, color: _isGlobalMode ? const Color(0xFF0891B2) : null),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Semua Cabang (Global)',
+                              style: TextStyle(fontWeight: _isGlobalMode ? FontWeight.bold : FontWeight.normal),
+                            ),
+                          ],
                         ),
+                      ),
+                      const PopupMenuDivider(),
+                      ...branchDocs.map((bDoc) {
+                        final bd = bDoc.data() as Map<String, dynamic>;
+                        final bName = (bd['storeName'] ?? 'Toko').toString();
+                        final isCurrent = !_isGlobalMode && bDoc.id == _activeStoreId;
+                        return PopupMenuItem(
+                          value: bDoc.id,
+                          child: Row(
+                            children: [
+                              Icon(
+                                isCurrent ? Icons.check_circle_rounded : Icons.storefront_rounded,
+                                size: 18,
+                                color: isCurrent ? const Color(0xFF10B981) : null,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  bName,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: '__add_branch__',
+                        child: Row(
+                          children: [
+                            Icon(Icons.add_business_rounded, size: 18, color: Color(0xFF4F46E5)),
+                            SizedBox(width: 8),
+                            Text('Tambah Cabang Baru', style: TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // TOMBOL SUPER ADMIN RYU STUDIO (KHUSUS EMAIL PEMILIK APLIKASI)
+                  if (_isSuperAdmin)
+                    IconButton(
+                      tooltip: 'Panel Super Admin RYU Studio',
+                      icon: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFF59E0B)),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const SuperAdminPanelView()),
+                        );
+                      },
+                    ),
+
+                  // Lonceng Notifikasi Real-Time + Badge Barang Menggantung
+                  StreamBuilder<QuerySnapshot>(
+                    stream: FirebaseFirestore.instance
+                        .collection('stores')
+                        .doc(_activeStoreId)
+                        .collection('products')
+                        .where('pendingReview', isEqualTo: true)
+                        .snapshots(),
+                    builder: (context, pSnap) {
+                      final pendingCount = pSnap.data?.docs.length ?? 0;
+                      final totalBadge = _unreadTxCount + pendingCount;
+                      return IconButton(
+                        tooltip: 'Notifikasi Transaksi & Barang Menggantung',
+                        onPressed: () => _openNotificationsSheet(
+                          storeName: storeName,
+                          storeAddress: storeAddress,
+                          storePhone: storePhone,
+                          logoBase64: logoBase64,
+                          logoUrl: logoUrl,
+                        ),
+                        icon: Badge(
+                          isLabelVisible: totalBadge > 0,
+                          label: Text('$totalBadge'),
+                          child: const Icon(Icons.notifications_rounded),
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                    tooltip: 'Ganti Tema',
+                    onPressed: widget.toggleTheme,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+                    tooltip: 'Logout',
+                    onPressed: () async {
+                      await FirebaseAuth.instance.signOut();
+                      if (!kIsWeb) {
+                        try {
+                          await GoogleSignIn().signOut();
+                        } catch (_) {}
+                      }
+                      if (mounted) {
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => LoginSelectionScreen(
+                              toggleTheme: widget.toggleTheme,
+                              isDarkMode: widget.isDarkMode,
+                            ),
+                          ),
+                          (route) => false,
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+              drawer: isMobile
+                  ? Drawer(
+                      child: SafeArea(
+                        child: Column(
+                          children: [
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(20),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(colors: [Color(0xFF0A1632), Color(0xFF0891B2)]),
+                              ),
+                              child: Row(
+                                children: [
+                                  StoreLogoWidget(
+                                    logoBase64: logoBase64,
+                                    logoUrl: logoUrl,
+                                    size: 48,
+                                    borderRadius: 12,
+                                    fallbackBgColor: Colors.white.withOpacity(0.18),
+                                    fallbackIconColor: Colors.white,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                                        const Text('OWNER MENU', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: ListView.builder(
+                                itemCount: _menuTitles.length,
+                                itemBuilder: (context, idx) {
+                                  final selected = !_isGlobalMode && _selectedIndex == idx;
+                                  return ListTile(
+                                    leading: Icon(_menuIcons[idx], color: selected ? const Color(0xFF4F46E5) : null),
+                                    title: Text(
+                                      _menuTitles[idx],
+                                      style: TextStyle(
+                                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                                        color: selected ? const Color(0xFF4F46E5) : null,
+                                      ),
+                                    ),
+                                    selected: selected,
+                                    onTap: () {
+                                      Navigator.pop(context);
+                                      setState(() => _isGlobalMode = false);
+                                      _navigateTo(idx);
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : null,
+              bottomNavigationBar: isMobile
+                  ? NavigationBar(
+                      selectedIndex: _selectedIndex < 5 ? _selectedIndex : 0,
+                      onDestinationSelected: (idx) {
+                        setState(() => _isGlobalMode = false);
+                        _navigateTo(idx);
+                      },
+                      destinations: const [
+                        NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
+                        NavigationDestination(icon: Icon(Icons.point_of_sale_rounded), label: 'Kasir'),
+                        NavigationDestination(icon: Icon(Icons.receipt_long_rounded), label: 'Histori'),
+                        NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Buku Kas'),
+                        NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Barang'),
                       ],
-                    ),
-                  ),
-                )
-              : null,
-          bottomNavigationBar: isMobile
-              ? NavigationBar(
-                  selectedIndex: _selectedIndex < 5 ? _selectedIndex : 0,
-                  onDestinationSelected: _navigateTo,
-                  destinations: const [
-                    NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
-                    NavigationDestination(icon: Icon(Icons.point_of_sale_rounded), label: 'Kasir'),
-                    NavigationDestination(icon: Icon(Icons.receipt_long_rounded), label: 'Histori'),
-                    NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Buku Kas'),
-                    NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Barang'),
-                  ],
-                )
-              : null,
-          body: Row(
-            children: [
-              if (!isMobile)
-                Container(
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF151F32) : Colors.white,
-                    border: Border(
-                      right: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade200),
-                    ),
-                  ),
-                  child: SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height - 64),
-                      child: IntrinsicHeight(
-                        child: NavigationRail(
-                          backgroundColor: Colors.transparent,
-                          selectedIndex: _selectedIndex,
-                          onDestinationSelected: _navigateTo,
-                          labelType: NavigationRailLabelType.all,
-                          minWidth: 86,
-                          indicatorColor: const Color(0xFF4F46E5).withOpacity(0.14),
-                          selectedIconTheme: const IconThemeData(color: Color(0xFF4F46E5)),
-                          selectedLabelTextStyle: const TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12),
-                          destinations: List.generate(
-                            _menuTitles.length,
-                            (idx) => NavigationRailDestination(
-                              icon: Icon(_menuIcons[idx]),
-                              label: Text(_menuTitles[idx]),
+                    )
+                  : null,
+              body: Row(
+                children: [
+                  if (!isMobile)
+                    Container(
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF151F32) : Colors.white,
+                        border: Border(
+                          right: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade200),
+                        ),
+                      ),
+                      child: SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: MediaQuery.of(context).size.height - 64),
+                          child: IntrinsicHeight(
+                            child: NavigationRail(
+                              backgroundColor: Colors.transparent,
+                              selectedIndex: _selectedIndex,
+                              onDestinationSelected: (idx) {
+                                setState(() => _isGlobalMode = false);
+                                _navigateTo(idx);
+                              },
+                              labelType: NavigationRailLabelType.all,
+                              minWidth: 86,
+                              indicatorColor: const Color(0xFF4F46E5).withOpacity(0.14),
+                              selectedIconTheme: const IconThemeData(color: Color(0xFF4F46E5)),
+                              selectedLabelTextStyle: const TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12),
+                              destinations: List.generate(
+                                _menuTitles.length,
+                                (idx) => NavigationRailDestination(
+                                  icon: Icon(_menuIcons[idx]),
+                                  label: Text(_menuTitles[idx]),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(child: activeBody),
+                        const AppBrandFooterBar(),
+                      ],
+                    ),
                   ),
-                ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Expanded(child: screens[_selectedIndex]),
-                    const AppBrandFooterBar(),
-                  ],
-                ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
