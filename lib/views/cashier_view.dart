@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../utils.dart';
 import '../barcode_service.dart';
+import '../voice_qris_service.dart';
 
 class CashierView extends StatefulWidget {
   final String ownerId;
@@ -10,6 +13,7 @@ class CashierView extends StatefulWidget {
   final String storePhone;
   final String logoBase64;
   final String logoUrl;
+  final String qrisPayload;
   final String cashierName;
 
   const CashierView({
@@ -20,6 +24,7 @@ class CashierView extends StatefulWidget {
     this.storePhone = '',
     this.logoBase64 = '',
     this.logoUrl = '',
+    this.qrisPayload = '',
     required this.cashierName,
   }) : super(key: key);
 
@@ -28,15 +33,16 @@ class CashierView extends StatefulWidget {
 }
 
 class _CashierItem {
-  final String cartKey; // productId + mode (unit/pack)
+  final String cartKey; // productId + mode (unit/pack/level/repack)
   final String productId;
   final String name;
   final String unit;
   final double price;
   final double costPrice;
   double qty;
-  final double stockPerQty; // 1 for unit, packQty for dus
+  final double stockPerQty; // 1 for unit, packQty for dus/level
   final double maxStock;
+  final String? repackVariantName;
 
   _CashierItem({
     required this.cartKey,
@@ -48,6 +54,7 @@ class _CashierItem {
     required this.qty,
     required this.stockPerQty,
     required this.maxStock,
+    this.repackVariantName,
   });
 
   double get subTotal => price * qty;
@@ -56,14 +63,34 @@ class _CashierItem {
   double get stockToDeduct => qty * stockPerQty;
 }
 
+class _HeldOrder {
+  final String label;
+  final DateTime heldAt;
+  final List<_CashierItem> items;
+
+  _HeldOrder({
+    required this.label,
+    required this.heldAt,
+    required this.items,
+  });
+
+  double get totalPrice => items.fold(0.0, (s, e) => s + e.subTotal);
+}
+
 class _CashierViewState extends State<CashierView> {
   final List<_CashierItem> _cart = [];
+  final List<_HeldOrder> _heldOrders = [];
   final _searchCtrl = TextEditingController();
   String _searchFilter = '';
 
-  double _usedStockForProduct(String productId) {
+  double _usedStockForProduct(String productId, {String? repackVariantName}) {
+    if (repackVariantName != null) {
+      return _cart
+          .where((e) => e.productId == productId && e.repackVariantName == repackVariantName)
+          .fold(0.0, (sum, e) => sum + e.qty);
+    }
     return _cart
-        .where((e) => e.productId == productId)
+        .where((e) => e.productId == productId && e.repackVariantName == null)
         .fold(0.0, (sum, e) => sum + e.stockToDeduct);
   }
 
@@ -77,10 +104,11 @@ class _CashierViewState extends State<CashierView> {
     required double stockPerQty,
     required double maxStock,
     String suffixKey = 'unit',
+    String? repackVariantName,
     bool allowNegativeStock = false,
   }) {
-    final neededStock = qtyToAdd * stockPerQty;
-    final alreadyUsed = _usedStockForProduct(productId);
+    final neededStock = repackVariantName != null ? qtyToAdd : (qtyToAdd * stockPerQty);
+    final alreadyUsed = _usedStockForProduct(productId, repackVariantName: repackVariantName);
     if (!allowNegativeStock && alreadyUsed + neededStock > maxStock + 0.0001) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Stok tidak mencukupi! Sisa stok: ${formatQty(maxStock)}')),
@@ -104,9 +132,221 @@ class _CashierViewState extends State<CashierView> {
           qty: qtyToAdd,
           stockPerQty: stockPerQty,
           maxStock: allowNegativeStock ? 999999 : maxStock,
+          repackVariantName: repackVariantName,
         ));
       });
     }
+  }
+
+  /// Tahan transaksi saat ini agar bisa layani pelanggan berikutnya (Next Pelanggan)
+  void _holdCurrentOrder() {
+    if (_cart.isEmpty) return;
+    final labelCtrl = TextEditingController(text: 'Pelanggan #${_heldOrders.length + 1}');
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.pause_circle_outline_rounded, color: Color(0xFFF59E0B)),
+            SizedBox(width: 8),
+            Expanded(child: Text('Tahan Transaksi (Next Pelanggan)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+          ],
+        ),
+        content: TextField(
+          controller: labelCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Nama / Catatan Pelanggan (Opsional)',
+            hintText: 'Contoh: Ibu baju merah / Antrian 1',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () {
+              final label = labelCtrl.text.trim().isEmpty
+                  ? 'Pelanggan #${_heldOrders.length + 1}'
+                  : labelCtrl.text.trim();
+              setState(() {
+                _heldOrders.add(_HeldOrder(
+                  label: label,
+                  heldAt: DateTime.now(),
+                  items: List<_CashierItem>.from(_cart),
+                ));
+                _cart.clear();
+              });
+              Navigator.pop(c);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Transaksi "$label" ditahan. Silakan layani pelanggan berikutnya!'),
+                  backgroundColor: const Color(0xFFF59E0B),
+                ),
+              );
+            },
+            child: const Text('Tahan & Lanjut Berikutnya'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _resumeHeldOrder(int index) {
+    final target = _heldOrders[index];
+    setState(() {
+      if (_cart.isNotEmpty) {
+        _heldOrders.add(_HeldOrder(
+          label: 'Pelanggan #${_heldOrders.length + 1}',
+          heldAt: DateTime.now(),
+          items: List<_CashierItem>.from(_cart),
+        ));
+      }
+      _cart
+        ..clear()
+        ..addAll(target.items);
+      _heldOrders.removeAt(index);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Melanjutkan transaksi "${target.label}"'),
+        backgroundColor: const Color(0xFF4F46E5),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  /// Picker untuk produk Multi-Level (Batang / Bungkus / Pres / Bal)
+  void _showMultiLevelPicker({
+    required String productId,
+    required String productName,
+    required double totalBaseStock,
+    required List<Map<String, dynamic>> levels,
+  }) {
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text('Pilih Satuan • $productName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: levels.map((lvl) {
+              final lvlName = (lvl['name'] ?? 'Pcs').toString();
+              final qtyPerUnit = ((lvl['qtyPerUnit'] ?? 1) as num).toDouble();
+              final price = ((lvl['price'] ?? 0) as num).toDouble();
+              final costPrice = ((lvl['costPrice'] ?? 0) as num).toDouble();
+              final avail = qtyPerUnit > 0 ? (totalBaseStock / qtyPerUnit).floor() : 0;
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text(lvlName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${formatRupiah(price)} / $lvlName • Tersedia: $avail $lvlName'),
+                  trailing: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4F46E5),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: avail > 0
+                        ? () {
+                            Navigator.pop(c);
+                            _addToCart(
+                              productId: productId,
+                              name: '$productName ($lvlName)',
+                              unit: lvlName,
+                              price: price,
+                              costPrice: costPrice,
+                              qtyToAdd: 1,
+                              stockPerQty: qtyPerUnit,
+                              maxStock: totalBaseStock,
+                              suffixKey: 'lvl_$lvlName',
+                            );
+                          }
+                        : null,
+                    child: const Text('+ Pilih'),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
+  /// Picker untuk produk Pecahan Kemasan / Repack (Gula 1 Kg, 1/2 Kg, 1/4 Kg)
+  void _showRepackPicker({
+    required String productId,
+    required String productName,
+    required List<Map<String, dynamic>> variants,
+  }) {
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text('Pilih Kemasan • $productName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: variants.map((v) {
+              final vName = (v['name'] ?? 'Kemasan').toString();
+              final vStock = ((v['stock'] ?? 0) as num).toDouble();
+              final vPrice = ((v['price'] ?? 0) as num).toDouble();
+              final vCost = ((v['costPrice'] ?? 0) as num).toDouble();
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text(vName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${formatRupiah(vPrice)} • Stok: ${formatQty(vStock)} bks'),
+                  trailing: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: vStock > 0
+                        ? () {
+                            Navigator.pop(c);
+                            _addToCart(
+                              productId: productId,
+                              name: '$productName ($vName)',
+                              unit: 'Bks',
+                              price: vPrice,
+                              costPrice: vCost,
+                              qtyToAdd: 1,
+                              stockPerQty: 1,
+                              maxStock: vStock,
+                              suffixKey: 'repack_$vName',
+                              repackVariantName: vName,
+                            );
+                          }
+                        : null,
+                    child: const Text('+ Pilih'),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup')),
+        ],
+      ),
+    );
   }
 
   /// Tangani hasil scan barcode (dari Kamera HP maupun alat Scanner USB/Bluetooth)
@@ -131,11 +371,35 @@ class _CashierViewState extends State<CashierView> {
       final costPrice = (d['costPrice'] ?? 0).toDouble();
       final stock = (d['stock'] ?? 0).toDouble();
       final isPending = d['pendingReview'] == true;
+      final prodMode = (d['productMode'] ?? '').toString();
+      final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
 
       _searchCtrl.clear();
       setState(() => _searchFilter = '');
 
-      if (isFractionalUnit(unit) && !isPending) {
+      if (prodMode == 'multilevel' && multiLevels.isNotEmpty && !isPending) {
+        if (mounted) {
+          _showMultiLevelPicker(
+            productId: doc.id,
+            productName: name,
+            totalBaseStock: stock,
+            levels: multiLevels,
+          );
+        }
+      } else if (prodMode == 'repack' && repackVariants.isNotEmpty && !isPending) {
+        if (mounted) {
+          _showRepackPicker(
+            productId: doc.id,
+            productName: name,
+            variants: repackVariants,
+          );
+        }
+      } else if (isFractionalUnit(unit) && !isPending) {
         if (mounted) {
           _showFractionalPicker(
             productId: doc.id,
@@ -482,122 +746,331 @@ class _CashierViewState extends State<CashierView> {
     final cashCtrl = TextEditingController(text: formatRibuan(_totalPrice));
     final total = _totalPrice;
     final dynamicNominals = _buildDynamicNominals(total);
+    bool isQrisMode = false;
+    bool qrisAutoPrint = true;
+    String? pendingQrisDocId;
+    StreamSubscription<DocumentSnapshot>? qrisSub;
+    bool qrisCompleted = false;
+
+    final dynamicQrisString = widget.qrisPayload.isNotEmpty
+        ? generateDynamicQris(widget.qrisPayload, total)
+        : null;
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
           final cash = parseRupiahInput(cashCtrl.text);
           final change = cash - total;
 
+          Future<void> startQrisListener() async {
+            if (pendingQrisDocId != null) return;
+            final docRef = FirebaseFirestore.instance
+                .collection('stores')
+                .doc(widget.ownerId)
+                .collection('qris_pending')
+                .doc();
+            pendingQrisDocId = docRef.id;
+
+            try {
+              await docRef.set({
+                'amount': total,
+                'status': 'pending',
+                'cashierName': widget.cashierName,
+                'createdAt': FieldValue.serverTimestamp(),
+              }).timeout(const Duration(seconds: 3));
+            } catch (_) {}
+
+            qrisSub = docRef.snapshots().listen((snap) {
+              if (qrisCompleted || !snap.exists) return;
+              final d = snap.data();
+              if (d != null && d['status'] == 'paid') {
+                qrisCompleted = true;
+                qrisSub?.cancel();
+                if (ctx.mounted) Navigator.pop(ctx);
+                _finalizeTransaction(
+                  cashReceived: total,
+                  changeAmount: 0,
+                  paymentMethod: 'QRIS',
+                  showReceipt: qrisAutoPrint,
+                );
+              }
+            });
+          }
+
+          void cleanupQris() {
+            qrisSub?.cancel();
+            if (pendingQrisDocId != null && !qrisCompleted) {
+              FirebaseFirestore.instance
+                  .collection('stores')
+                  .doc(widget.ownerId)
+                  .collection('qris_pending')
+                  .doc(pendingQrisDocId)
+                  .update({'status': 'cancelled'})
+                  .catchError((_) {});
+            }
+          }
+
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text('Konfirmasi Pembayaran'),
+            title: const Text('Konfirmasi Pembayaran', style: TextStyle(fontWeight: FontWeight.bold)),
             content: SizedBox(
-              width: 390,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
+              width: 410,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // PILIH METODE PEMBAYARAN: TUNAI VS QRIS
+                    Row(
                       children: [
-                        const Text('Total Tagihan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 4),
-                        Text(
-                          formatRupiah(total),
-                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('💵 Tunai', style: TextStyle(fontWeight: FontWeight.bold))),
+                            selected: !isQrisMode,
+                            onSelected: (_) => setDialogState(() => isQrisMode = false),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('📱 QRIS', style: TextStyle(fontWeight: FontWeight.bold))),
+                            selected: isQrisMode,
+                            onSelected: (_) {
+                              setDialogState(() => isQrisMode = true);
+                              startQrisListener();
+                            },
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: cashCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [ThousandsSeparatorInputFormatter()],
-                    decoration: InputDecoration(
-                      labelText: 'Uang Diterima (Input Manual)',
-                      prefixText: 'Rp ',
-                      prefixIcon: const Icon(Icons.payments_rounded),
-                      suffixIcon: cashCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              tooltip: 'Hapus',
+                    const SizedBox(height: 12),
+
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: [
+                          const Text('Total Tagihan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 4),
+                          Text(
+                            formatRupiah(total),
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    if (!isQrisMode) ...[
+                      TextField(
+                        controller: cashCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [ThousandsSeparatorInputFormatter()],
+                        decoration: InputDecoration(
+                          labelText: 'Uang Diterima (Input Manual)',
+                          prefixText: 'Rp ',
+                          prefixIcon: const Icon(Icons.payments_rounded),
+                          suffixIcon: cashCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear_rounded, size: 18),
+                                  tooltip: 'Hapus',
+                                  onPressed: () {
+                                    cashCtrl.clear();
+                                    setDialogState(() {});
+                                  },
+                                )
+                              : null,
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Pilihan Cepat:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            avatar: const Icon(Icons.check_circle_outline_rounded, size: 16, color: Color(0xFF059669)),
+                            label: const Text('Uang Pas', style: TextStyle(fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              cashCtrl.text = formatRibuan(total);
+                              setDialogState(() {});
+                            },
+                          ),
+                          for (final nominal in dynamicNominals)
+                            ActionChip(
+                              label: Text(formatRupiah(nominal)),
                               onPressed: () {
-                                cashCtrl.clear();
+                                cashCtrl.text = formatRibuan(nominal);
                                 setDialogState(() {});
                               },
-                            )
-                          : null,
-                    ),
-                    onChanged: (_) => setDialogState(() {}),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text('Pilihan Cepat:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.check_circle_outline_rounded, size: 16, color: Color(0xFF059669)),
-                        label: const Text('Uang Pas', style: TextStyle(fontWeight: FontWeight.bold)),
-                        onPressed: () {
-                          cashCtrl.text = formatRibuan(total);
-                          setDialogState(() {});
-                        },
+                            ),
+                        ],
                       ),
-                      for (final nominal in dynamicNominals)
-                        ActionChip(
-                          label: Text(formatRupiah(nominal)),
-                          onPressed: () {
-                            cashCtrl.text = formatRibuan(nominal);
-                            setDialogState(() {});
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Kembalian:', style: TextStyle(fontWeight: FontWeight.bold)),
-                      Text(
-                        change >= 0 ? formatRupiah(change) : 'Kurang ${formatRupiah(change.abs())}',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: change >= 0 ? const Color(0xFF4F46E5) : Colors.red,
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Kembalian:', style: TextStyle(fontWeight: FontWeight.bold)),
+                          Text(
+                            change >= 0 ? formatRupiah(change) : 'Kurang ${formatRupiah(change.abs())}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: change >= 0 ? const Color(0xFF4F46E5) : Colors.red,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      // MODE QRIS DINAMIS (NOMINAL TERKUNCI + AUTO-VERIFIKASI HP OWNER)
+                      Center(
+                        child: Column(
+                          children: [
+                            if (dynamicQrisString != null) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: const Color(0xFF06B6D4), width: 2),
+                                ),
+                                child: QrImageView(
+                                  data: dynamicQrisString,
+                                  version: QrVersions.auto,
+                                  size: 200,
+                                  backgroundColor: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                '✅ Nominal otomatis terkunci di QRIS (0% biaya gateway)',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF0891B2)),
+                                textAlign: TextAlign.center,
+                              ),
+                            ] else ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.amber.withOpacity(0.4)),
+                                ),
+                                child: const Text(
+                                  'QRIS Toko belum di-scan di menu Profil Toko.\nSilakan scan QRIS toko di Profil Toko agar kode QR otomatis tampil di sini, atau pembeli bisa scan stiker QRIS meja.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 12, color: Color(0xFFB45309)),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF4F46E5).withOpacity(0.08),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                                  SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      'Menunggu verifikasi otomatis dari HP Owner...',
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF4F46E5)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Cetak struk otomatis saat QRIS terverifikasi', style: TextStyle(fontSize: 12)),
+                              value: qrisAutoPrint,
+                              onChanged: (v) => setDialogState(() => qrisAutoPrint = v ?? true),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
+            actionsAlignment: MainAxisAlignment.spaceBetween,
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF10B981),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                label: const Text('Bayar & Cetak Struk'),
-                onPressed: cash >= total
-                    ? () {
-                        Navigator.pop(ctx);
-                        _finalizeTransaction(cashReceived: cash, changeAmount: change);
-                      }
-                    : null,
+              TextButton(
+                onPressed: () {
+                  cleanupQris();
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Batal'),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF059669),
+                      side: const BorderSide(color: Color(0xFF10B981)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: (isQrisMode || cash >= total)
+                        ? () {
+                            qrisCompleted = true;
+                            cleanupQris();
+                            Navigator.pop(ctx);
+                            _finalizeTransaction(
+                              cashReceived: isQrisMode ? total : cash,
+                              changeAmount: isQrisMode ? 0 : change,
+                              paymentMethod: isQrisMode ? 'QRIS' : 'Tunai',
+                              showReceipt: false,
+                            );
+                          }
+                        : null,
+                    child: Text(
+                      isQrisMode ? 'Lunas (Tanpa Cetak)' : 'Bayar (Tanpa Cetak)',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.receipt_long_rounded, size: 17),
+                    label: Text(
+                      isQrisMode ? 'Lunas & Cetak' : 'Bayar & Cetak',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                    onPressed: (isQrisMode || cash >= total)
+                        ? () {
+                            qrisCompleted = true;
+                            cleanupQris();
+                            Navigator.pop(ctx);
+                            _finalizeTransaction(
+                              cashReceived: isQrisMode ? total : cash,
+                              changeAmount: isQrisMode ? 0 : change,
+                              paymentMethod: isQrisMode ? 'QRIS' : 'Tunai',
+                              showReceipt: true,
+                            );
+                          }
+                        : null,
+                  ),
+                ],
               ),
             ],
           );
@@ -609,6 +1082,8 @@ class _CashierViewState extends State<CashierView> {
   Future<void> _finalizeTransaction({
     required double cashReceived,
     required double changeAmount,
+    String paymentMethod = 'Tunai',
+    bool showReceipt = true,
   }) async {
     if (_cart.isEmpty) return;
 
@@ -616,7 +1091,8 @@ class _CashierViewState extends State<CashierView> {
     final paidTotal = _totalPrice;
     final paidCost = _totalCost;
     final paidProfit = _totalProfit;
-    final receiptItems = _cart
+    final currentCartSnapshot = List<_CashierItem>.from(_cart);
+    final receiptItems = currentCartSnapshot
         .map((e) => {
               'id': e.productId,
               'name': e.name,
@@ -643,16 +1119,25 @@ class _CashierViewState extends State<CashierView> {
       'totalProfit': paidProfit,
       'cashReceived': cashReceived,
       'changeAmount': changeAmount,
+      'paymentMethod': paymentMethod,
       'cashierName': widget.cashierName,
-      'itemCount': _cart.length,
+      'itemCount': currentCartSnapshot.length,
       'items': receiptItems,
       'createdAt': Timestamp.fromDate(now),
     });
 
-    // Gabungkan pengurangan stok per productId
+    // Gabungkan pengurangan stok per productId (normal/multi-level) & per varian repack
     final Map<String, double> deductByProduct = {};
-    for (final item in _cart) {
-      deductByProduct[item.productId] = (deductByProduct[item.productId] ?? 0) + item.stockToDeduct;
+    final Map<String, Map<String, double>> deductRepack = {};
+
+    for (final item in currentCartSnapshot) {
+      if (item.repackVariantName != null) {
+        deductRepack.putIfAbsent(item.productId, () => {});
+        deductRepack[item.productId]![item.repackVariantName!] =
+            (deductRepack[item.productId]![item.repackVariantName!] ?? 0) + item.qty;
+      } else {
+        deductByProduct[item.productId] = (deductByProduct[item.productId] ?? 0) + item.stockToDeduct;
+      }
     }
 
     for (final entry in deductByProduct.entries) {
@@ -672,6 +1157,39 @@ class _CashierViewState extends State<CashierView> {
       savedOffline = true;
     }
 
+    // Potong stok khusus produk Pecahan Kemasan (Repack)
+    for (final entry in deductRepack.entries) {
+      try {
+        final pRef = FirebaseFirestore.instance
+            .collection('stores')
+            .doc(widget.ownerId)
+            .collection('products')
+            .doc(entry.key);
+        final snap = await pRef.get().timeout(const Duration(seconds: 2));
+        if (snap.exists) {
+          final data = snap.data()!;
+          final variants = (data['repackVariants'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+          double newTotalPacks = 0;
+          for (final v in variants) {
+            final vName = (v['name'] ?? '').toString();
+            final deduct = entry.value[vName] ?? 0;
+            final newSt = (((v['stock'] ?? 0) as num).toDouble() - deduct).clamp(0.0, 999999.0);
+            v['stock'] = newSt;
+            newTotalPacks += newSt;
+          }
+          await pRef.update({
+            'repackVariants': variants,
+            'stock': newTotalPacks,
+          }).timeout(const Duration(seconds: 2));
+        }
+      } catch (_) {}
+    }
+
+    // Putar suara otomatis: "Diterima pembayaran sebesar Rp..., Terima kasih."
+    speakPaymentReceived(paidTotal);
+
     if (!mounted) return;
     if (savedOffline) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -682,6 +1200,19 @@ class _CashierViewState extends State<CashierView> {
         ),
       );
     }
+
+    if (!showReceipt) {
+      setState(() => _cart.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ Transaksi $paymentMethod ${formatRupiah(paidTotal)} Lunas! (Struk digital tersimpan di Histori)'),
+          backgroundColor: const Color(0xFF10B981),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
     showReceiptDialog(
       context: context,
       storeName: widget.storeName,
@@ -887,6 +1418,17 @@ class _CashierViewState extends State<CashierView> {
                                   itemBuilder: (context, i) {
                                     final doc = filteredDocs[i];
                                     final d = doc.data() as Map<String, dynamic>;
+                                    final prodName = (d['name'] ?? '').toString();
+                                    final prodMode = (d['productMode'] ?? '').toString();
+                                    final multiLevels = (d['multiLevels'] as List<dynamic>? ?? [])
+                                        .map((e) => Map<String, dynamic>.from(e as Map))
+                                        .toList();
+                                    final repackVariants = (d['repackVariants'] as List<dynamic>? ?? [])
+                                        .map((e) => Map<String, dynamic>.from(e as Map))
+                                        .toList();
+                                    final isMultiLevel = prodMode == 'multilevel' && multiLevels.isNotEmpty;
+                                    final isRepack = prodMode == 'repack' && repackVariants.isNotEmpty;
+
                                     final stock = (d['stock'] ?? 0).toDouble();
                                     final price = (d['price'] ?? 0).toDouble();
                                     final costPrice = (d['costPrice'] ?? 0).toDouble();
@@ -908,10 +1450,23 @@ class _CashierViewState extends State<CashierView> {
                                       if (stock <= 0) return;
                                       _searchCtrl.clear();
                                       setState(() => _searchFilter = '');
-                                      if (fractional) {
+                                      if (isMultiLevel) {
+                                        _showMultiLevelPicker(
+                                          productId: doc.id,
+                                          productName: prodName,
+                                          totalBaseStock: stock,
+                                          levels: multiLevels,
+                                        );
+                                      } else if (isRepack) {
+                                        _showRepackPicker(
+                                          productId: doc.id,
+                                          productName: prodName,
+                                          variants: repackVariants,
+                                        );
+                                      } else if (fractional) {
                                         _showFractionalPicker(
                                           productId: doc.id,
-                                          name: d['name'] ?? '',
+                                          name: prodName,
                                           unit: unit,
                                           price: price,
                                           costPrice: costPrice,
@@ -920,7 +1475,7 @@ class _CashierViewState extends State<CashierView> {
                                       } else {
                                         _addToCart(
                                           productId: doc.id,
-                                          name: d['name'] ?? '',
+                                          name: prodName,
                                           unit: unit,
                                           price: price,
                                           costPrice: costPrice,
@@ -931,12 +1486,18 @@ class _CashierViewState extends State<CashierView> {
                                       }
                                     }
 
+                                    final subtitleText = isMultiLevel
+                                        ? '${multiLevels.map((e) => e['name']).join(' / ')} • Stok: ${formatQty(stock)} $unit'
+                                        : isRepack
+                                            ? 'Pecahan: ${repackVariants.map((e) => e['name']).join(', ')} • Total: ${formatQty(stock)} bks'
+                                            : '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel';
+
                                     return ListTile(
                                       dense: true,
                                       onTap: addRetail,
-                                      title: Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                      title: Text(prodName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                       subtitle: Text(
-                                        '${formatRupiah(price)}/$unit${packSellPrice > 0 && packQty > 1 ? ' • ${formatRupiah(packSellPrice)}/$effectivePackUnit' : ''} • Stok: $stockLabel',
+                                        subtitleText,
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -946,7 +1507,7 @@ class _CashierViewState extends State<CashierView> {
                                       trailing: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          if (packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
+                                          if (!isMultiLevel && !isRepack && packSellPrice > 0 && packQty > 1 && stock >= packQty) ...[
                                             OutlinedButton(
                                               style: OutlinedButton.styleFrom(
                                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -959,7 +1520,7 @@ class _CashierViewState extends State<CashierView> {
                                                 setState(() => _searchFilter = '');
                                                 _addToCart(
                                                   productId: doc.id,
-                                                  name: '${d['name']} (1 $effectivePackUnit)',
+                                                  name: '$prodName (1 $effectivePackUnit)',
                                                   unit: effectivePackUnit,
                                                   price: packSellPrice,
                                                   costPrice: packBuyPrice > 0 ? packBuyPrice : (costPrice * packQty),
@@ -975,7 +1536,7 @@ class _CashierViewState extends State<CashierView> {
                                           ],
                                           ElevatedButton(
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor: const Color(0xFF4F46E5),
+                                              backgroundColor: isRepack ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
                                               foregroundColor: Colors.white,
                                               elevation: 0,
                                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -985,7 +1546,11 @@ class _CashierViewState extends State<CashierView> {
                                             ),
                                             onPressed: stock > 0 ? addRetail : null,
                                             child: Text(
-                                              fractional ? '+ Takar' : '+ $unit',
+                                              isMultiLevel
+                                                  ? 'Pilih Satuan'
+                                                  : isRepack
+                                                      ? 'Pilih Kemasan'
+                                                      : (fractional ? '+ Takar' : '+ $unit'),
                                               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                                             ),
                                           ),
@@ -997,9 +1562,49 @@ class _CashierViewState extends State<CashierView> {
                         ),
                       ],
 
+                      // 2B. ANTRIAN TERTAHAN (NEXT PELANGGAN / HOLD)
+                      if (_heldOrders.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.amber.withOpacity(0.45)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '⏳ Antrian Tertahan (${_heldOrders.length}) — Ketuk untuk lanjutkan:',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: List.generate(_heldOrders.length, (idx) {
+                                  final h = _heldOrders[idx];
+                                  return InputChip(
+                                    avatar: const Icon(Icons.play_arrow_rounded, size: 16, color: Color(0xFFB45309)),
+                                    label: Text(
+                                      '${h.label} (${h.items.length} item • ${formatRupiah(h.totalPrice)})',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                    onPressed: () => _resumeHeldOrder(idx),
+                                    onDeleted: () => setState(() => _heldOrders.removeAt(idx)),
+                                  );
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
                       const SizedBox(height: 12),
 
-                      // 3. HEADER DAFTAR BELANJA
+                      // 3. HEADER DAFTAR BELANJA + TOMBOL TAHAN (NEXT PELANGGAN)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -1014,10 +1619,28 @@ class _CashierViewState extends State<CashierView> {
                             ],
                           ),
                           if (_cart.isNotEmpty)
-                            TextButton.icon(
-                              icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
-                              label: const Text('Kosongkan', style: TextStyle(color: Colors.redAccent)),
-                              onPressed: () => setState(() => _cart.clear()),
+                            Wrap(
+                              spacing: 4,
+                              children: [
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFFD97706),
+                                    side: const BorderSide(color: Color(0xFFF59E0B)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  icon: const Icon(Icons.pause_circle_outline_rounded, size: 16),
+                                  label: const Text('Next Pelanggan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                  onPressed: _holdCurrentOrder,
+                                ),
+                                TextButton.icon(
+                                  icon: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 18),
+                                  label: const Text('Hapus', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                                  onPressed: () => setState(() => _cart.clear()),
+                                ),
+                              ],
                             ),
                         ],
                       ),

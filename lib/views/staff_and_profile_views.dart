@@ -9,6 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils.dart';
 import '../barcode_service.dart';
+import '../voice_qris_service.dart';
 
 // ==========================================
 // MANAJEMEN STAFF
@@ -391,8 +392,12 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   final _nameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _qrisCtrl = TextEditingController();
   String _logoBase64 = '';
   String _logoUrl = '';
+  bool _voiceEnabled = true;
+  bool _qrisBridgeEnabled = false;
+  bool _notifAccessGranted = false;
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -409,9 +414,13 @@ class _StoreProfileViewState extends State<StoreProfileView> {
       _nameCtrl.text = data['storeName'] ?? '';
       _addressCtrl.text = data['address'] ?? '';
       _phoneCtrl.text = data['phone'] ?? '';
+      _qrisCtrl.text = (data['qrisPayload'] ?? '').toString();
       _logoBase64 = (data['logoBase64'] ?? '').toString();
       _logoUrl = (data['logoUrl'] ?? '').toString();
     }
+    _voiceEnabled = await isVoiceNotificationEnabled();
+    _qrisBridgeEnabled = await QrisOwnerBridge.isEnabled();
+    _notifAccessGranted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -461,10 +470,11 @@ class _StoreProfileViewState extends State<StoreProfileView> {
         'phone': _phoneCtrl.text.trim(),
         'logoBase64': _logoBase64,
         'logoUrl': _logoUrl,
+        'qrisPayload': _qrisCtrl.text.trim(),
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profil & Logo Toko Berhasil Disimpan!'), backgroundColor: Color(0xFF10B981)),
+          const SnackBar(content: Text('Profil, Logo & QRIS Toko Berhasil Disimpan!'), backgroundColor: Color(0xFF10B981)),
         );
       }
     } catch (e) {
@@ -585,7 +595,164 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       onPressed: _isSaving ? null : _save,
                     ),
                   ),
-                  const SizedBox(height: 36),
+                  const SizedBox(height: 28),
+                  const Divider(),
+                  const SizedBox(height: 16),
+
+                  // ==========================================
+                  // PENGATURAN QRIS, SUARA & AUTO-VERIFIKASI
+                  // ==========================================
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF06B6D4).withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFF06B6D4).withOpacity(0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.qr_code_2_rounded, color: Color(0xFF0891B2), size: 22),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'QRIS Nominal Otomatis & Suara Kasir',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF0891B2)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Scan kode QRIS statis milik toko Anda (GoPay Merchant / DANA Bisnis / BRI / BCA) 1 kali di sini. Saat pembayaran QRIS di Kasir, nominal otomatis terkunci (0% biaya gateway)!',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _qrisCtrl,
+                                decoration: InputDecoration(
+                                  labelText: 'Kode QRIS Statis Toko',
+                                  hintText: '00020101021126...',
+                                  prefixIcon: const Icon(Icons.qr_code_rounded),
+                                  suffixIcon: _qrisCtrl.text.isNotEmpty
+                                      ? const Icon(Icons.verified_rounded, color: Color(0xFF10B981))
+                                      : null,
+                                ),
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF0891B2),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                              label: const Text('Scan QRIS', style: TextStyle(fontWeight: FontWeight.bold)),
+                              onPressed: () async {
+                                final scanned = await showCameraBarcodeScanner(context);
+                                if (scanned != null && scanned.trim().startsWith('000201')) {
+                                  setState(() => _qrisCtrl.text = scanned.trim());
+                                  await _save();
+                                } else if (scanned != null && mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Kode yang di-scan bukan QRIS standar (harus diawali 000201).'),
+                                      backgroundColor: Colors.orange,
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        const Divider(),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Suara Pembayaran Otomatis', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          subtitle: const Text('Ucapkan "Diterima pembayaran sebesar Rp..., Terima kasih." saat transaksi lunas', style: TextStyle(fontSize: 12)),
+                          value: _voiceEnabled,
+                          activeColor: const Color(0xFF10B981),
+                          onChanged: (v) async {
+                            await setVoiceNotificationEnabled(v);
+                            setState(() => _voiceEnabled = v);
+                          },
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.volume_up_rounded, size: 18),
+                            label: const Text('Tes Suara Pembayaran'),
+                            onPressed: () => speakPaymentReceived(25000, forceSpeak: true),
+                          ),
+                        ),
+                        if (!kIsWeb) ...[
+                          const Divider(height: 22),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Jembatan Auto-Verifikasi QRIS (HP Owner)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            subtitle: const Text(
+                              'Aktifkan di HP Owner Android yang terinstall GoPay Merchant / DANA Bisnis / BRI / BCA. Saat notif uang masuk diterima HP Owner, Tablet Kasir otomatis LUNAS!',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            value: _qrisBridgeEnabled,
+                            activeColor: const Color(0xFF0891B2),
+                            onChanged: (v) async {
+                              await QrisOwnerBridge.setEnabled(v);
+                              final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                              setState(() {
+                                _qrisBridgeEnabled = v;
+                                _notifAccessGranted = granted;
+                              });
+                              if (v && !granted && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Aktifkan "Akses Notifikasi" untuk Smart Kasir agar auto-verifikasi berjalan!'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _notifAccessGranted ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                icon: Icon(_notifAccessGranted ? Icons.verified_rounded : Icons.notifications_active_rounded, size: 18),
+                                label: Text(_notifAccessGranted ? 'Izin Notifikasi Aktif' : 'Buka Izin Notifikasi Android'),
+                                onPressed: () async {
+                                  await QrisOwnerBridge.openAndroidNotificationSettings();
+                                  await Future.delayed(const Duration(seconds: 1));
+                                  final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                                  if (mounted) setState(() => _notifAccessGranted = granted);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 28),
                   const Divider(),
                   const SizedBox(height: 16),
 

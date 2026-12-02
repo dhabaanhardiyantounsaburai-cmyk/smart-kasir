@@ -11,7 +11,7 @@ class ProductManagementView extends StatefulWidget {
   State<ProductManagementView> createState() => _ProductManagementViewState();
 }
 
-enum _ProductMode { regular, packAndRetail, bulk }
+enum _ProductMode { regular, packAndRetail, bulk, multiLevel, repack }
 
 class _ProductManagementViewState extends State<ProductManagementView> {
   final _searchCtrl = TextEditingController();
@@ -29,10 +29,15 @@ class _ProductManagementViewState extends State<ProductManagementView> {
     final existingUnit = (d?['unit'] ?? 'Pcs').toString();
     final existingPackUnit = (d?['packUnit'] ?? '').toString();
     final existingPackQty = ((d?['packQty'] ?? 0) as num).toInt();
+    final existingProductMode = (d?['productMode'] ?? '').toString();
 
     // Tentukan mode awal saat edit
     _ProductMode mode = _ProductMode.regular;
-    if (isFractionalUnit(existingUnit)) {
+    if (existingProductMode == 'multilevel') {
+      mode = _ProductMode.multiLevel;
+    } else if (existingProductMode == 'repack') {
+      mode = _ProductMode.repack;
+    } else if (isFractionalUnit(existingUnit)) {
       mode = _ProductMode.bulk;
     } else if (existingPackQty > 1) {
       mode = _ProductMode.packAndRetail;
@@ -79,6 +84,78 @@ class _ProductManagementViewState extends State<ProductManagementView> {
     final stockRemPcsCtrl = TextEditingController(
       text: d != null && existingPackQty > 1 ? initialRemPcs.toString() : '0',
     );
+
+    // Mode Multi-Level Bertingkat (contoh: Batang -> Bungkus -> Pres -> Bal)
+    final rawMulti = (d?['multiLevels'] as List<dynamic>? ?? []);
+    final List<Map<String, TextEditingController>> multiRows = rawMulti.isNotEmpty
+        ? rawMulti.map((e) {
+            final m = Map<String, dynamic>.from(e as Map);
+            return {
+              'name': TextEditingController(text: (m['name'] ?? '').toString()),
+              'qty': TextEditingController(text: ((m['qtyPerUnit'] ?? 1) as num).toInt().toString()),
+              'cost': TextEditingController(text: (m['costPrice'] ?? 0) > 0 ? formatRibuan(m['costPrice'] as num) : ''),
+              'price': TextEditingController(text: (m['price'] ?? 0) > 0 ? formatRibuan(m['price'] as num) : ''),
+            };
+          }).toList()
+        : [
+            {
+              'name': TextEditingController(text: 'Batang'),
+              'qty': TextEditingController(text: '1'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+            {
+              'name': TextEditingController(text: 'Bungkus'),
+              'qty': TextEditingController(text: '24'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+            {
+              'name': TextEditingController(text: 'Pres'),
+              'qty': TextEditingController(text: '240'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+            {
+              'name': TextEditingController(text: 'Bal'),
+              'qty': TextEditingController(text: '5760'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+          ];
+
+    // Mode Pecahan Kemasan Manual / Repack (contoh: Gula -> 1 Kg, 1/2 Kg, 1/4 Kg)
+    final rawRepack = (d?['repackVariants'] as List<dynamic>? ?? []);
+    final List<Map<String, TextEditingController>> repackRows = rawRepack.isNotEmpty
+        ? rawRepack.map((e) {
+            final m = Map<String, dynamic>.from(e as Map);
+            return {
+              'name': TextEditingController(text: (m['name'] ?? '').toString()),
+              'stock': TextEditingController(text: formatQty((m['stock'] ?? 0) as num)),
+              'cost': TextEditingController(text: (m['costPrice'] ?? 0) > 0 ? formatRibuan(m['costPrice'] as num) : ''),
+              'price': TextEditingController(text: (m['price'] ?? 0) > 0 ? formatRibuan(m['price'] as num) : ''),
+            };
+          }).toList()
+        : [
+            {
+              'name': TextEditingController(text: '1 Kg'),
+              'stock': TextEditingController(text: '5'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+            {
+              'name': TextEditingController(text: '1/2 Kg'),
+              'stock': TextEditingController(text: '6'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+            {
+              'name': TextEditingController(text: '1/4 Kg'),
+              'stock': TextEditingController(text: '4'),
+              'cost': TextEditingController(),
+              'price': TextEditingController(),
+            },
+          ];
 
     final rupiahFormatter = [ThousandsSeparatorInputFormatter()];
 
@@ -210,7 +287,7 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                           onSelected: (_) => setDialogState(() => mode = _ProductMode.regular),
                         ),
                         ChoiceChip(
-                          label: const Text('Grosir + Ecer (Pak/Dus)'),
+                          label: const Text('Grosir + Ecer'),
                           selected: mode == _ProductMode.packAndRetail,
                           onSelected: (_) => setDialogState(() => mode = _ProductMode.packAndRetail),
                         ),
@@ -218,6 +295,16 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                           label: const Text('Curah (Kg / Liter)'),
                           selected: mode == _ProductMode.bulk,
                           onSelected: (_) => setDialogState(() => mode = _ProductMode.bulk),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Bertingkat (Bal/Pres/Bks/Btg)'),
+                          selected: mode == _ProductMode.multiLevel,
+                          onSelected: (_) => setDialogState(() => mode = _ProductMode.multiLevel),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Pecahan Manual (Repack)'),
+                          selected: mode == _ProductMode.repack,
+                          onSelected: (_) => setDialogState(() => mode = _ProductMode.repack),
                         ),
                       ],
                     ),
@@ -372,6 +459,235 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                     ]
 
                     // ================================
+                    // MODE C: BERTINGKAT (BAL -> PRES -> BUNGKUS -> BATANG)
+                    // ================================
+                    else if (mode == _ProductMode.multiLevel) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.indigo.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Contoh Rokok: Batang (Isi 1) → Bungkus (Isi 24) → Pres (Isi 240) → Bal (Isi 5.760). Di Kasir langsung muncul tombol pilihan tiap tingkatannya!',
+                          style: TextStyle(fontSize: 11.5, color: Color(0xFF4F46E5), fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: stockCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: rupiahFormatter,
+                        decoration: InputDecoration(
+                          labelText: 'Total Stok (${multiRows.isNotEmpty && multiRows.first['name']!.text.trim().isNotEmpty ? multiRows.first['name']!.text.trim() : 'Satuan Terkecil'})',
+                          hintText: 'Contoh: 5.760 (untuk 1 Bal)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      for (int idx = 0; idx < multiRows.length; idx++) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey.shade300),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextField(
+                                      controller: multiRows[idx]['name'],
+                                      decoration: InputDecoration(
+                                        labelText: 'Tingkat ${idx + 1}',
+                                        isDense: true,
+                                      ),
+                                      onChanged: (_) => setDialogState(() {}),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextField(
+                                      controller: multiRows[idx]['qty'],
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Isi Dasar',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  if (multiRows.length > 2)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                                      onPressed: () => setDialogState(() => multiRows.removeAt(idx)),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: multiRows[idx]['cost'],
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: rupiahFormatter,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Modal Rp',
+                                        prefixText: 'Rp ',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: multiRows[idx]['price'],
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: rupiahFormatter,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Harga Jual Rp',
+                                        prefixText: 'Rp ',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                          label: const Text('Tambah Tingkatan Satuan'),
+                          onPressed: () => setDialogState(() {
+                            multiRows.add({
+                              'name': TextEditingController(),
+                              'qty': TextEditingController(text: '10'),
+                              'cost': TextEditingController(),
+                              'price': TextEditingController(),
+                            });
+                          }),
+                        ),
+                      ),
+                    ]
+
+                    // ================================
+                    // MODE D: PECAHAN KEMASAN MANUAL / REPACK (CONTOH: GULA 1 KG, 1/2 KG, 1/4 KG)
+                    // ================================
+                    else if (mode == _ProductMode.repack) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Contoh Gula 10 Kg dipecah jadi kemasan siap jual: 1 Kg (stok 5), 1/2 Kg (stok 6), 1/4 Kg (stok 4) dengan harga jual masing-masing!',
+                          style: TextStyle(fontSize: 11.5, color: Color(0xFF059669), fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      for (int idx = 0; idx < repackRows.length; idx++) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey.shade300),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextField(
+                                      controller: repackRows[idx]['name'],
+                                      decoration: InputDecoration(
+                                        labelText: 'Kemasan ${idx + 1}',
+                                        hintText: '1 Kg / 1/2 Kg',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextField(
+                                      controller: repackRows[idx]['stock'],
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: rupiahFormatter,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Stok',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  if (repackRows.length > 1)
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                                      onPressed: () => setDialogState(() => repackRows.removeAt(idx)),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: repackRows[idx]['cost'],
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: rupiahFormatter,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Modal Rp',
+                                        prefixText: 'Rp ',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: repackRows[idx]['price'],
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: rupiahFormatter,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Harga Jual Rp',
+                                        prefixText: 'Rp ',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                          label: const Text('Tambah Pecahan Kemasan'),
+                          onPressed: () => setDialogState(() {
+                            repackRows.add({
+                              'name': TextEditingController(),
+                              'stock': TextEditingController(text: '1'),
+                              'cost': TextEditingController(),
+                              'price': TextEditingController(),
+                            });
+                          }),
+                        ),
+                      ),
+                    ]
+
+                    // ================================
                     // MODE B: SATUAN BIASA / CURAH
                     // ================================
                     else ...[
@@ -494,7 +810,72 @@ class _ProductManagementViewState extends State<ProductManagementView> {
 
                   late Map<String, dynamic> payload;
 
-                  if (mode == _ProductMode.packAndRetail) {
+                  if (mode == _ProductMode.multiLevel) {
+                    final levels = multiRows
+                        .map((r) => {
+                              'name': r['name']!.text.trim(),
+                              'qtyPerUnit': (int.tryParse(r['qty']!.text.trim()) ?? 1).clamp(1, 999999),
+                              'costPrice': parseRupiahInput(r['cost']!.text),
+                              'price': parseRupiahInput(r['price']!.text),
+                            })
+                        .where((m) => (m['name'] as String).isNotEmpty)
+                        .toList();
+                    if (levels.isEmpty) return;
+                    levels.sort((a, b) => (a['qtyPerUnit'] as int).compareTo(b['qtyPerUnit'] as int));
+                    final base = levels.first;
+                    final totalStock = parseRupiahInput(stockCtrl.text);
+
+                    payload = {
+                      'name': name,
+                      'barcode': barcode,
+                      'pendingReview': false,
+                      'productMode': 'multilevel',
+                      'multiLevels': levels,
+                      'repackVariants': [],
+                      'unit': base['name'],
+                      'packUnit': levels.length > 1 ? levels[1]['name'] : '',
+                      'packQty': levels.length > 1 ? levels[1]['qtyPerUnit'] : 0,
+                      'packBuyPrice': levels.length > 1 ? levels[1]['costPrice'] : 0,
+                      'packSellPrice': levels.length > 1 ? levels[1]['price'] : 0,
+                      'costPrice': base['costPrice'],
+                      'price': base['price'],
+                      'stock': totalStock,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    };
+                  } else if (mode == _ProductMode.repack) {
+                    final variants = repackRows
+                        .map((r) => {
+                              'name': r['name']!.text.trim(),
+                              'stock': parseRupiahInput(r['stock']!.text),
+                              'costPrice': parseRupiahInput(r['cost']!.text),
+                              'price': parseRupiahInput(r['price']!.text),
+                            })
+                        .where((m) => (m['name'] as String).isNotEmpty)
+                        .toList();
+                    if (variants.isEmpty) return;
+                    double totalPacks = 0;
+                    for (final v in variants) {
+                      totalPacks += (v['stock'] as double);
+                    }
+
+                    payload = {
+                      'name': name,
+                      'barcode': barcode,
+                      'pendingReview': false,
+                      'productMode': 'repack',
+                      'repackVariants': variants,
+                      'multiLevels': [],
+                      'unit': 'Kemasan',
+                      'packUnit': '',
+                      'packQty': 0,
+                      'packBuyPrice': 0,
+                      'packSellPrice': 0,
+                      'costPrice': variants.first['costPrice'],
+                      'price': variants.first['price'],
+                      'stock': totalPacks,
+                      'updatedAt': FieldValue.serverTimestamp(),
+                    };
+                  } else if (mode == _ProductMode.packAndRetail) {
                     final qtyPerPack = int.tryParse(packQtyCtrl.text.trim()) ?? 1;
                     final buyPerPack = parseRupiahInput(packBuyCtrl.text);
                     final sellPerPack = parseRupiahInput(packSellCtrl.text);
@@ -508,6 +889,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       'name': name,
                       'barcode': barcode,
                       'pendingReview': false,
+                      'productMode': 'pack',
+                      'multiLevels': [],
+                      'repackVariants': [],
                       'unit': retailUnit,
                       'packUnit': packUnit,
                       'packQty': qtyPerPack,
@@ -530,6 +914,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                       'name': name,
                       'barcode': barcode,
                       'pendingReview': false,
+                      'productMode': mode == _ProductMode.bulk ? 'bulk' : 'regular',
+                      'multiLevels': [],
+                      'repackVariants': [],
                       'unit': activeUnit,
                       'packUnit': '',
                       'packQty': 0,

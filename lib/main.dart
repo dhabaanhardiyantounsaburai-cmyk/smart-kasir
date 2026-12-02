@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'utils.dart';
 import 'barcode_service.dart';
+import 'voice_qris_service.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -990,6 +991,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   void initState() {
     super.initState();
     _startTransactionNotificationListener();
+    QrisOwnerBridge.startForOwner(widget.ownerId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkForAppUpdate(context);
     });
@@ -998,6 +1000,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   @override
   void dispose() {
     _txSub?.cancel();
+    QrisOwnerBridge.stop();
     super.dispose();
   }
 
@@ -1268,6 +1271,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
         final storePhone = (storeData['phone'] ?? '').toString();
         final logoBase64 = (storeData['logoBase64'] ?? '').toString();
         final logoUrl = (storeData['logoUrl'] ?? '').toString();
+        final qrisPayload = (storeData['qrisPayload'] ?? '').toString();
 
         final screens = [
           OwnerDashboardHomeView(
@@ -1286,6 +1290,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
             storePhone: storePhone,
             logoBase64: logoBase64,
             logoUrl: logoUrl,
+            qrisPayload: qrisPayload,
             cashierName: 'Owner',
           ),
           TransactionHistoryView(
@@ -1803,6 +1808,7 @@ class KasirSingleMenuScreen extends StatelessWidget {
           final storePhone = (storeData['phone'] ?? '').toString();
           final logoBase64 = (storeData['logoBase64'] ?? '').toString();
           final logoUrl = (storeData['logoUrl'] ?? '').toString();
+          final qrisPayload = (storeData['qrisPayload'] ?? '').toString();
 
           return Scaffold(
             appBar: AppBar(
@@ -1837,6 +1843,7 @@ class KasirSingleMenuScreen extends StatelessWidget {
                     storePhone: storePhone,
                     logoBase64: logoBase64,
                     logoUrl: logoUrl,
+                    qrisPayload: qrisPayload,
                     cashierName: staffName,
                   ),
                 ),
