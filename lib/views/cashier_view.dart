@@ -1827,85 +1827,245 @@ class _CashierViewState extends State<CashierView> {
                                   ),
                                 ),
                               )
-                            : ListView.separated(
-                                itemCount: _cart.length,
-                                separatorBuilder: (_, __) => const Divider(height: 1),
-                                itemBuilder: (context, i) {
-                                  final item = _cart[i];
-                                  final fractional = isFractionalUnit(item.unit);
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 10.0),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+                                  final headerBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
+                                  final zebraBg = isDark
+                                      ? Colors.white.withOpacity(0.03)
+                                      : const Color(0xFFF8FAFC);
+                                  final tableWidth = constraints.maxWidth < 600 ? 600.0 : constraints.maxWidth;
+
+                                  const colWidths = <int, TableColumnWidth>{
+                                    0: FixedColumnWidth(42),
+                                    1: FlexColumnWidth(3.0),
+                                    2: FixedColumnWidth(164),
+                                    3: FlexColumnWidth(1.45),
+                                    4: FlexColumnWidth(1.55),
+                                    5: FixedColumnWidth(42),
+                                  };
+
+                                  Widget headerCell(String text, {TextAlign align = TextAlign.left}) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                      child: Text(
+                                        text,
+                                        textAlign: align,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.3,
+                                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  final tableContent = SizedBox(
+                                    width: tableWidth,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: borderColor, width: 1),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: Column(
+                                        children: [
+                                          // Header kolom tetap (sticky)
+                                          Table(
+                                            columnWidths: colWidths,
+                                            border: TableBorder(
+                                              verticalInside: BorderSide(color: borderColor, width: 1),
+                                              bottom: BorderSide(color: borderColor, width: 1.2),
+                                            ),
                                             children: [
-                                              Text(item.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${formatRupiah(item.price)} / ${item.unit}  •  Subtotal: ${formatRupiah(item.subTotal)}',
-                                                style: const TextStyle(fontSize: 12.5, color: Color(0xFF059669), fontWeight: FontWeight.w600),
+                                              TableRow(
+                                                decoration: BoxDecoration(color: headerBg),
+                                                children: [
+                                                  headerCell('No', align: TextAlign.center),
+                                                  headerCell('Nama Barang'),
+                                                  headerCell('Qty', align: TextAlign.center),
+                                                  headerCell('Harga Satuan', align: TextAlign.right),
+                                                  headerCell('Total', align: TextAlign.right),
+                                                  headerCell('', align: TextAlign.center),
+                                                ],
                                               ),
                                             ],
                                           ),
-                                        ),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            IconButton(
-                                              icon: const Icon(Icons.remove_circle_outline_rounded, size: 22),
-                                              onPressed: () {
-                                                setState(() {
-                                                  final step = fractional ? 0.25 : 1.0;
-                                                  if (item.qty > step + 0.001) {
-                                                    item.qty -= step;
-                                                  } else {
-                                                    _cart.removeAt(i);
-                                                  }
-                                                });
-                                              },
-                                            ),
-                                            InkWell(
-                                              borderRadius: BorderRadius.circular(8),
-                                              onTap: () => _showEditQtyDialog(i),
-                                              child: Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFF4F46E5).withOpacity(0.1),
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.35)),
+                                          // Baris item yang bisa di-scroll
+                                          Expanded(
+                                            child: SingleChildScrollView(
+                                              child: Table(
+                                                columnWidths: colWidths,
+                                                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                                                border: TableBorder(
+                                                  horizontalInside: BorderSide(color: borderColor, width: 1),
+                                                  verticalInside: BorderSide(color: borderColor, width: 1),
+                                                  bottom: BorderSide(color: borderColor, width: 1),
                                                 ),
-                                                child: Text(
-                                                  '${formatQty(item.qty)} ${item.unit}',
-                                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF4F46E5)),
-                                                ),
+                                                children: List.generate(_cart.length, (i) {
+                                                  final item = _cart[i];
+                                                  final fractional = isFractionalUnit(item.unit);
+                                                  return TableRow(
+                                                    decoration: BoxDecoration(
+                                                      color: i.isOdd ? zebraBg : Colors.transparent,
+                                                    ),
+                                                    children: [
+                                                      // 1. No
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                                        child: Text(
+                                                          '${i + 1}',
+                                                          textAlign: TextAlign.center,
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight: FontWeight.w700,
+                                                            color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      // 2. Nama Barang
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                                        child: Text(
+                                                          item.name,
+                                                          style: const TextStyle(
+                                                            fontWeight: FontWeight.bold,
+                                                            fontSize: 14,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      // 3. Qty (- [angka] +)
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                                        child: Row(
+                                                          mainAxisAlignment: MainAxisAlignment.center,
+                                                          mainAxisSize: MainAxisSize.min,
+                                                          children: [
+                                                            IconButton(
+                                                              icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                                                              padding: EdgeInsets.zero,
+                                                              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                                              onPressed: () {
+                                                                setState(() {
+                                                                  final step = fractional ? 0.25 : 1.0;
+                                                                  if (item.qty > step + 0.001) {
+                                                                    item.qty -= step;
+                                                                  } else {
+                                                                    _cart.removeAt(i);
+                                                                  }
+                                                                });
+                                                              },
+                                                            ),
+                                                            Flexible(
+                                                              child: InkWell(
+                                                                borderRadius: BorderRadius.circular(8),
+                                                                onTap: () => _showEditQtyDialog(i),
+                                                                child: Container(
+                                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                                                  decoration: BoxDecoration(
+                                                                    color: const Color(0xFF4F46E5).withOpacity(0.1),
+                                                                    borderRadius: BorderRadius.circular(8),
+                                                                    border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.35)),
+                                                                  ),
+                                                                  child: Text(
+                                                                    '${formatQty(item.qty)} ${item.unit}',
+                                                                    overflow: TextOverflow.ellipsis,
+                                                                    style: const TextStyle(
+                                                                      fontWeight: FontWeight.w800,
+                                                                      fontSize: 12.5,
+                                                                      color: Color(0xFF4F46E5),
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                            IconButton(
+                                                              icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                                                              padding: EdgeInsets.zero,
+                                                              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                                                              onPressed: () {
+                                                                final step = fractional ? 0.25 : 1.0;
+                                                                final used = _usedStockForProduct(
+                                                                  item.productId,
+                                                                  repackVariantName: item.repackVariantName,
+                                                                );
+                                                                final needed = item.repackVariantName != null
+                                                                    ? step
+                                                                    : (step * item.stockPerQty);
+                                                                if (used + needed <= item.maxStock + 0.0001) {
+                                                                  setState(() => item.qty += step);
+                                                                } else {
+                                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                                    const SnackBar(
+                                                                      content: Text('Stok maksimal tercapai!'),
+                                                                      backgroundColor: Colors.orange,
+                                                                    ),
+                                                                  );
+                                                                }
+                                                              },
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      // 4. Harga Satuan
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                                        child: Text(
+                                                          formatRupiah(item.price),
+                                                          textAlign: TextAlign.right,
+                                                          style: TextStyle(
+                                                            fontSize: 13.5,
+                                                            fontWeight: FontWeight.w600,
+                                                            color: isDark ? Colors.grey.shade300 : const Color(0xFF334155),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      // 5. Total per item
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                                        child: Text(
+                                                          formatRupiah(item.subTotal),
+                                                          textAlign: TextAlign.right,
+                                                          style: const TextStyle(
+                                                            fontSize: 14,
+                                                            fontWeight: FontWeight.w800,
+                                                            color: Color(0xFF059669),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      // 6. Hapus
+                                                      Center(
+                                                        child: IconButton(
+                                                          icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
+                                                          tooltip: 'Hapus dari keranjang',
+                                                          padding: EdgeInsets.zero,
+                                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                                          onPressed: () => setState(() => _cart.removeAt(i)),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  );
+                                                }),
                                               ),
                                             ),
-                                            IconButton(
-                                              icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
-                                              onPressed: () {
-                                                final step = fractional ? 0.25 : 1.0;
-                                                final used = _usedStockForProduct(item.productId);
-                                                if (used + (step * item.stockPerQty) <= item.maxStock + 0.0001) {
-                                                  setState(() => item.qty += step);
-                                                } else {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    const SnackBar(content: Text('Stok maksimal tercapai!'), backgroundColor: Colors.orange),
-                                                  );
-                                                }
-                                              },
-                                            ),
-                                            IconButton(
-                                              icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
-                                              tooltip: 'Hapus dari keranjang',
-                                              onPressed: () => setState(() => _cart.removeAt(i)),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   );
+
+                                  if (constraints.maxWidth < 600) {
+                                    return SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: SizedBox(
+                                        width: tableWidth,
+                                        height: constraints.maxHeight,
+                                        child: tableContent,
+                                      ),
+                                    );
+                                  }
+                                  return tableContent;
                                 },
                               ),
                       ),
@@ -1955,7 +2115,7 @@ class _CashierViewState extends State<CashierView> {
                 Expanded(
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 960),
+                      constraints: const BoxConstraints(maxWidth: 1060),
                       child: mainKasirCard,
                     ),
                   ),
