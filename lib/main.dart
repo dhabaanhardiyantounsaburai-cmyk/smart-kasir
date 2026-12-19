@@ -1145,7 +1145,106 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkForAppUpdate(context);
       _promptBatteryExemptionIfNeeded();
+      OwnerNotificationService.registerClickListener(_handleNotificationClick);
     });
+  }
+
+  Future<void> _handleNotificationClick(Map<String, String> payload) async {
+    if (!mounted) return;
+    final type = (payload['type'] ?? '').trim();
+    final refId = (payload['refId'] ?? '').trim();
+    final targetOwnerId = (payload['ownerId'] ?? '').trim().isNotEmpty
+        ? payload['ownerId']!.trim()
+        : _activeStoreId;
+    final title = (payload['title'] ?? 'Notifikasi SMART KASIR').trim();
+    final body = (payload['body'] ?? '').trim();
+
+    if (type == 'sale' && refId.isNotEmpty) {
+      try {
+        final storeSnap = await FirebaseFirestore.instance
+            .collection('stores')
+            .doc(targetOwnerId)
+            .get();
+        final storeData = storeSnap.data() ?? _latestStoreData;
+        final txSnap = await FirebaseFirestore.instance
+            .collection('stores')
+            .doc(targetOwnerId)
+            .collection('transactions')
+            .doc(refId)
+            .get();
+
+        if (txSnap.exists && mounted) {
+          final d = txSnap.data()!;
+          final total = (d['total'] ?? 0).toDouble();
+          final cashier = (d['cashierName'] ?? 'Kasir').toString();
+          final payMethod = (d['paymentMethod'] ?? 'Tunai').toString();
+          final ts = d['createdAt'] as Timestamp?;
+          final dt = ts?.toDate() ?? DateTime.now();
+          final rawItems = (d['items'] as List<dynamic>? ?? [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+
+          showReceiptDialog(
+            context: context,
+            storeName: (storeData['storeName'] ?? 'Toko Saya').toString(),
+            storeAddress: (storeData['address'] ?? '').toString(),
+            storePhone: (storeData['phone'] ?? '').toString(),
+            logoBase64: (storeData['logoBase64'] ?? '').toString(),
+            logoUrl: (storeData['logoUrl'] ?? '').toString(),
+            cashierName: cashier,
+            timestamp: dt,
+            items: rawItems,
+            total: total,
+            cashReceived: (d['cashReceived'] as num?)?.toDouble(),
+            changeAmount: (d['changeAmount'] as num?)?.toDouble(),
+            transactionId: txSnap.id,
+            paymentMethod: payMethod,
+            showPrintButton: false,
+          );
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (type.startsWith('product_')) {
+      _navigateTo(4); // Langsung buka tab Manajemen Barang
+    }
+
+    if (mounted && (title.isNotEmpty || body.isNotEmpty)) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              const Icon(Icons.notifications_active_rounded, color: Color(0xFF4F46E5)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title.isNotEmpty ? title : 'Info Aktivitas Toko',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            body.isNotEmpty ? body : 'Aktivitas baru tercatat di toko Anda.',
+            style: const TextStyle(fontSize: 13.5, height: 1.45),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF4F46E5),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK / Mengerti'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   Future<void> _promptBatteryExemptionIfNeeded() async {

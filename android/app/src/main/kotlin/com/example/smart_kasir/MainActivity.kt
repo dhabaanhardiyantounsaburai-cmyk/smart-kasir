@@ -573,7 +573,19 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "consumePendingNotificationClick" -> {
+                    val pending = SmartKasirApplication.pendingNotificationClick
+                    SmartKasirApplication.pendingNotificationClick = null
+                    result.success(pending)
+                }
+
                 else -> result.notImplemented()
+            }
+        }
+
+        SmartKasirApplication.onNotificationClick = { payload ->
+            mainHandler.post {
+                ownerNotifChannel.invokeMethod("onNotificationClicked", payload)
             }
         }
     }

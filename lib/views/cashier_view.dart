@@ -1256,6 +1256,7 @@ class _CashierViewState extends State<CashierView> {
       title: '💰 Transaksi ${formatRupiah(paidTotal)} ($paymentMethod)',
       body: '${widget.cashierName} menyelesaikan transaksi ${formatRupiah(paidTotal)} via $paymentMethod (${currentCartSnapshot.length} item: $previewNames$moreCount)',
       actorName: widget.cashierName,
+      refId: transRef.id,
     );
 
     if (!mounted) return;

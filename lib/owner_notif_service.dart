@@ -101,8 +101,10 @@ class OwnerNotificationService {
   /// Kirim Push Notification resmi lewat OneSignal -> Google Play Services FCM langsung ke HP Owner
   static Future<void> _sendOneSignalPush({
     required String ownerId,
+    required String type,
     required String title,
     required String body,
+    String refId = '',
   }) async {
     if (ownerId.isEmpty) return;
     try {
@@ -123,6 +125,11 @@ class OwnerNotificationService {
               },
               'headings': {'en': title},
               'contents': {'en': body},
+              'data': {
+                'type': type,
+                'ownerId': ownerId,
+                'refId': refId,
+              },
               'priority': 10,
               'ttl': 3600,
             }),
@@ -138,9 +145,16 @@ class OwnerNotificationService {
     required String title,
     required String body,
     String actorName = '',
+    String refId = '',
   }) async {
     // 1. Kirim Push Notification Resmi (tembus Lock Screen & Clear RAM di Infinix, Xiaomi, OPPO, Samsung!)
-    unawaited(_sendOneSignalPush(ownerId: ownerId, title: title, body: body));
+    unawaited(_sendOneSignalPush(
+      ownerId: ownerId,
+      type: type,
+      title: title,
+      body: body,
+      refId: refId,
+    ));
 
     // 2. Simpan juga ke Firestore sebagai arsip log aktivitas toko
     try {
@@ -153,10 +167,37 @@ class OwnerNotificationService {
         'title': title,
         'body': body,
         'actorName': actorName,
+        'refId': refId,
         'createdAt': FieldValue.serverTimestamp(),
         'clientTimeMs': DateTime.now().millisecondsSinceEpoch,
       }).timeout(const Duration(seconds: 3));
     } catch (_) {}
+  }
+
+  /// Pasang listener saat Owner mengetuk notifikasi (membuka struk pembelian / info update barang otomatis)
+  static Future<void> registerClickListener(void Function(Map<String, String> payload) onClick) async {
+    if (kIsWeb) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onNotificationClicked' && call.arguments is Map) {
+        final raw = Map<String, dynamic>.from(call.arguments as Map);
+        onClick(raw.map((k, v) => MapEntry(k, (v ?? '').toString())));
+      }
+    });
+
+    // Cek juga apakah aplikasi baru saja dibuka dari klik notifikasi saat posisi Clear RAM
+    try {
+      final pending = await _channel.invokeMethod('consumePendingNotificationClick');
+      if (pending is Map) {
+        final raw = Map<String, dynamic>.from(pending);
+        onClick(raw.map((k, v) => MapEntry(k, (v ?? '').toString())));
+      }
+    } catch (_) {}
+  }
+
+  static void clearClickListener() {
+    if (!kIsWeb) {
+      _channel.setMethodCallHandler(null);
+    }
   }
 
   /// Daftarkan HP Owner ke OneSignal Push (External ID = ownerId)
