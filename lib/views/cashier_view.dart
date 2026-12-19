@@ -1542,53 +1542,29 @@ class _CashierViewState extends State<CashierView> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. BAR PENCARIAN & SCAN BARCODE
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _searchCtrl,
-                        decoration: InputDecoration(
-                          hintText: 'Cari nama barang / tembak barcode...',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchFilter.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear_rounded, size: 18),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchFilter = '');
-                                  },
-                                )
-                              : null,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                        ),
-                        onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
-                        onSubmitted: (val) {
-                          if (val.trim().isNotEmpty) {
-                            _handleBarcodeScanned(val.trim());
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0EA5E9),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
-                      label: const Text('Scan', style: TextStyle(fontWeight: FontWeight.bold)),
-                      onPressed: () async {
-                        final scanned = await showCameraBarcodeScanner(context);
-                        if (scanned != null && scanned.isNotEmpty) {
-                          await _handleBarcodeScanned(scanned);
-                        }
-                      },
-                    ),
-                  ],
+                // 1. BAR PENCARIAN & AUTO-SCAN BARCODE (BLUETOOTH / USB)
+                TextField(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Cari nama barang atau langsung tembak barcode...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _searchFilter.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchFilter = '');
+                            },
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  ),
+                  onChanged: (v) => setState(() => _searchFilter = v.toLowerCase()),
+                  onSubmitted: (val) {
+                    if (val.trim().isNotEmpty) {
+                      _handleBarcodeScanned(val.trim());
+                    }
+                  },
                 ),
 
                 // 2. HASIL PENCARIAN INSTAN (HANYA MUNCUL SAAT USER MENGETIK)
