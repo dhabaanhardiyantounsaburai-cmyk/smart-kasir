@@ -486,7 +486,7 @@ void showReceiptDialog({
   );
 }
 
-/// Dialog cepat koneksi Printer Thermal (Bluetooth BLE / Classic COM / Tes Cetak) yang bisa diakses dari Kasir
+/// Dialog cepat koneksi Printer Thermal (Android Bluetooth SPP & Web BLE / COM / Tes Cetak)
 void showQuickPrinterSetupDialog({
   required BuildContext context,
   String storeName = 'SMART KASIR',
@@ -496,6 +496,8 @@ void showQuickPrinterSetupDialog({
   bool autoPrint = await ThermalPrinterService.isAutoPrintEnabled();
   bool isBusy = false;
   String statusNote = '';
+  List<Map<String, dynamic>> pairedDevices = [];
+  bool loadedInitialDevices = false;
 
   if (!context.mounted) return;
 
@@ -505,6 +507,31 @@ void showQuickPrinterSetupDialog({
       builder: (context, setDialogState) {
         final connected = ThermalPrinterService.isConnected;
         final printerName = ThermalPrinterService.connectedPrinterName;
+
+        Future<void> loadAndroidPairedDevices() async {
+          setDialogState(() {
+            isBusy = true;
+            statusNote = 'Membaca daftar Bluetooth HP...';
+          });
+          final res = await ThermalPrinterService.getPairedBluetoothDevices();
+          if (!ctx.mounted) return;
+          setDialogState(() {
+            isBusy = false;
+            if (res['ok'] == true) {
+              pairedDevices = List<Map<String, dynamic>>.from(res['devices'] as List? ?? []);
+              statusNote = pairedDevices.isEmpty
+                  ? '⚠️ Belum ada printer yang di-pair. Klik "Pengaturan Bluetooth HP" lalu pairing RPP02N (PIN 0000).'
+                  : 'Pilih printer thermal Anda di daftar bawah (misal RPP02N):';
+            } else {
+              statusNote = '⚠️ ${res['error'] ?? 'Gagal membaca Bluetooth'}';
+            }
+          });
+        }
+
+        if (!kIsWeb && !loadedInitialDevices) {
+          loadedInitialDevices = true;
+          Future.microtask(loadAndroidPairedDevices);
+        }
 
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -546,7 +573,7 @@ void showQuickPrinterSetupDialog({
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            connected ? 'Terhubung: $printerName' : 'Belum terhubung ke printer Bluetooth/USB',
+                            connected ? 'Terhubung: $printerName' : 'Belum terhubung ke printer Bluetooth',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12.5,
@@ -657,13 +684,119 @@ void showQuickPrinterSetupDialog({
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '💡 Gunakan Chrome/Edge. Jika printer tidak muncul di BLE (misal RPP02N/Eppos/Panda), pairing dulu di Bluetooth Windows lalu klik tombol "Bluetooth Classic / USB (Port COM)".',
+                      '💡 Gunakan Chrome/Edge di Laptop/PC. Jika printer tidak muncul di BLE (misal RPP02N/Eppos/Panda), pairing dulu di Bluetooth Windows lalu klik tombol "Bluetooth Classic / USB (Port COM)".',
                       style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.35),
                     ),
                   ] else ...[
+                    // ANDROID NATIVE BLUETOOTH CLASSIC (SPP) — RPP02N, EPPOS, PANDA, VSC, MPT-II
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF4F46E5),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Cari / Refresh', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                            onPressed: isBusy ? null : loadAndroidPairedDevices,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF0891B2),
+                              side: const BorderSide(color: Color(0xFF0891B2)),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                            label: const Text('Pairing BT HP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                            onPressed: () => ThermalPrinterService.openBluetoothSettings(),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (isBusy)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+                      )
+                    else if (pairedDevices.isNotEmpty)
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey.withOpacity(0.28)),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: pairedDevices.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (_, idx) {
+                            final dev = pairedDevices[idx];
+                            final devName = (dev['name'] ?? 'Perangkat Bluetooth').toString();
+                            final devAddr = (dev['address'] ?? '').toString();
+                            final isThisConnected = connected && printerName == devName;
+
+                            return ListTile(
+                              dense: true,
+                              leading: Icon(
+                                Icons.print_rounded,
+                                color: isThisConnected ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+                                size: 20,
+                              ),
+                              title: Text(
+                                devName,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              subtitle: Text(devAddr, style: const TextStyle(fontSize: 11)),
+                              trailing: isThisConnected
+                                  ? const Chip(
+                                      label: Text('Aktif', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
+                                      backgroundColor: Color(0xFF10B981),
+                                      visualDensity: VisualDensity.compact,
+                                    )
+                                  : ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF4F46E5),
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                      onPressed: () async {
+                                        setDialogState(() {
+                                          isBusy = true;
+                                          statusNote = 'Menyambungkan ke $devName...';
+                                        });
+                                        final res = await ThermalPrinterService.connectAndroidDevice(devAddr, devName);
+                                        if (!ctx.mounted) return;
+                                        setDialogState(() {
+                                          isBusy = false;
+                                          statusNote = res['ok'] == true
+                                              ? '✅ Berhasil terhubung ke ${res['name']}! Siap cetak struk.'
+                                              : '⚠️ ${res['error']}';
+                                        });
+                                        onStateChanged?.call();
+                                      },
+                                      child: const Text('Sambung', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                    ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
                     Text(
-                      'ℹ️ Koneksi Bluetooth langsung saat ini aktif untuk versi Web (Chrome/Edge). Versi Android Bluetooth segera menyusul di update berikutnya.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      '💡 Pastikan printer (misal RPP02N) sudah di-pair di Pengaturan Bluetooth HP (PIN: 0000), lalu tap "Sambung".',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.35),
                     ),
                   ],
                   if (statusNote.isNotEmpty) ...[
@@ -704,10 +837,11 @@ void showQuickPrinterSetupDialog({
                         statusNote = 'Mengirim struk uji coba...';
                       });
                       final res = await ThermalPrinterService.printTestReceipt(storeName: storeName);
+                      if (!ctx.mounted) return;
                       setDialogState(() {
                         isBusy = false;
                         statusNote = res['ok'] == true
-                            ? '✅ Struk tes berhasil dikirim!'
+                            ? '✅ Struk tes berhasil dicetak!'
                             : '⚠️ ${res['error']}';
                       });
                     },

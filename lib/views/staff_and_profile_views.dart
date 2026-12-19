@@ -767,6 +767,24 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                                         }
                                       },
                               ),
+                            ] else ...[
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF4F46E5),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
+                                label: const Text('Pilih Printer Bluetooth (RPP02N / Thermal)', style: TextStyle(fontWeight: FontWeight.bold)),
+                                onPressed: () => showQuickPrinterSetupDialog(
+                                  context: context,
+                                  storeName: _nameCtrl.text.trim().isEmpty ? 'SMART KASIR' : _nameCtrl.text.trim(),
+                                  onStateChanged: () {
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              ),
                             ],
                             OutlinedButton.icon(
                               icon: const Icon(Icons.receipt_long_rounded, size: 18),

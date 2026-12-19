@@ -87,3 +87,15 @@ Map<String, dynamic> platformPrintHtml(String htmlContent) {
     return {'ok': false, 'error': '$e'};
   }
 }
+
+Future<Map<String, dynamic>> platformGetPairedDevices() async => {
+      'ok': false,
+      'error': 'Daftar Paired Bluetooth khusus versi Aplikasi Android.',
+    };
+
+Future<Map<String, dynamic>> platformConnectDevice(String address, String name) async => {
+      'ok': false,
+      'error': 'Gunakan tombol Bluetooth (BLE) atau Port COM di versi Web.',
+    };
+
+Future<void> platformOpenBluetoothSettings() async {}

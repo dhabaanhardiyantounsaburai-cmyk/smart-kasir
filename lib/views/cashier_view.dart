@@ -1179,8 +1179,8 @@ class _CashierViewState extends State<CashierView> {
       return;
     }
 
-    // Auto-cetak langsung ke Printer Thermal jika sudah terhubung & auto-print aktif
-    if (ThermalPrinterService.isConnected && await ThermalPrinterService.isAutoPrintEnabled()) {
+    // Auto-cetak langsung ke Printer Thermal jika sudah terhubung (atau printer Android tersimpan) & auto-print aktif
+    if (await ThermalPrinterService.canAutoPrint()) {
       final printRes = await ThermalPrinterService.printReceipt(
         storeName: widget.storeName,
         storeAddress: widget.storeAddress,

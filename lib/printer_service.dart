@@ -37,6 +37,34 @@ class ThermalPrinterService {
 
   static Future<Map<String, dynamic>> connectBluetooth() => platformConnectBluetooth();
   static Future<Map<String, dynamic>> connectSerial() => platformConnectSerial();
+  static Future<Map<String, dynamic>> getPairedBluetoothDevices() => platformGetPairedDevices();
+  static Future<void> openBluetoothSettings() => platformOpenBluetoothSettings();
+
+  static Future<Map<String, dynamic>> connectAndroidDevice(String address, String name) async {
+    final res = await platformConnectDevice(address, name);
+    if (res['ok'] == true) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('smart_kasir_bt_addr', address);
+      await prefs.setString('smart_kasir_bt_name', (res['name'] ?? name).toString());
+    }
+    return res;
+  }
+
+  static Future<Map<String, String>?> getSavedAndroidPrinter() async {
+    final prefs = await SharedPreferences.getInstance();
+    final addr = prefs.getString('smart_kasir_bt_addr') ?? '';
+    final name = prefs.getString('smart_kasir_bt_name') ?? '';
+    if (addr.isEmpty) return null;
+    return {'address': addr, 'name': name.isEmpty ? 'Printer Thermal' : name};
+  }
+
+  static Future<bool> canAutoPrint() async {
+    if (!await isAutoPrintEnabled()) return false;
+    if (isConnected) return true;
+    if (!kIsWeb && await getSavedAndroidPrinter() != null) return true;
+    return false;
+  }
+
   static Future<void> disconnect() => platformDisconnect();
 
   /// Rakit byte ESC/POS standar untuk printer thermal 58mm (32 karakter) atau 80mm (48 karakter)
@@ -269,6 +297,14 @@ class ThermalPrinterService {
     bool allowBrowserFallback = true,
   }) async {
     final paperMm = await getPaperWidthMm();
+
+    // Pada Android: jika belum tersambung tapi pernah pilih printer sebelumnya (misal RPP02N), coba sambung otomatis!
+    if (!kIsWeb && !isConnected) {
+      final saved = await getSavedAndroidPrinter();
+      if (saved != null) {
+        await connectAndroidDevice(saved['address']!, saved['name']!);
+      }
+    }
 
     if (isConnected) {
       final escBytes = buildEscPosReceipt(
