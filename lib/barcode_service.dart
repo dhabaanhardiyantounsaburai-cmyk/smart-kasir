@@ -1,12 +1,18 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String kAppVersion = '2.2.4';
+const String kAppVersion = '2.2.5';
+
+/// Notifier progres unduhan update di latar belakang (tampil di footer tanpa mengganggu kasir)
+final ValueNotifier<String?> appUpdateBannerNotifier = ValueNotifier<String?>(null);
+const MethodChannel _appUpdaterChannel = MethodChannel('com.ryustudio.smartkasir/app_updater');
+bool _updaterHandlerAttached = false;
 
 /// Buka layar scanner kamera (Android & Web) dan kembalikan kode barcode yang terbaca
 Future<String?> showCameraBarcodeScanner(BuildContext context) async {
@@ -374,25 +380,76 @@ Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage =
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Update Sekarang'),
+                      label: const Text('Update di Latar Belakang'),
                       onPressed: () async {
-                        setDialogState(() => step = 1);
-                        try {
-                          final uri = Uri.parse(downloadUrl);
-                          final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                          if (launched) {
-                            setDialogState(() => step = 2);
-                          } else {
-                            setDialogState(() {
-                              step = 3;
-                              statusMsg = 'Gagal membuka browser untuk mengunduh APK.';
-                            });
-                          }
-                        } catch (e) {
-                          setDialogState(() {
-                            step = 3;
-                            statusMsg = 'Error: $e';
+                        final messenger = ScaffoldMessenger.maybeOf(context);
+                        Navigator.pop(ctx);
+
+                        if (!_updaterHandlerAttached) {
+                          _updaterHandlerAttached = true;
+                          _appUpdaterChannel.setMethodCallHandler((call) async {
+                            if (call.method == 'onDownloadProgress') {
+                              final args = Map<String, dynamic>.from(call.arguments as Map);
+                              final pct = args['progress'] ?? 0;
+                              final ver = args['version'] ?? latestVersion;
+                              appUpdateBannerNotifier.value = 'Unduh v$ver ($pct%)';
+                            } else if (call.method == 'onDownloadComplete') {
+                              final args = Map<String, dynamic>.from(call.arguments as Map);
+                              final ver = (args['version'] ?? latestVersion).toString();
+                              final path = (args['path'] ?? '').toString();
+                              appUpdateBannerNotifier.value = null;
+                              messenger?.showSnackBar(
+                                SnackBar(
+                                  content: Text('✅ Update v$ver selesai diunduh! Siap dipasang.'),
+                                  backgroundColor: const Color(0xFF10B981),
+                                  duration: const Duration(seconds: 8),
+                                  action: path.isNotEmpty
+                                      ? SnackBarAction(
+                                          label: 'PASANG',
+                                          textColor: Colors.white,
+                                          onPressed: () {
+                                            _appUpdaterChannel.invokeMethod('installApk', {'path': path});
+                                          },
+                                        )
+                                      : null,
+                                ),
+                              );
+                            } else if (call.method == 'onDownloadError') {
+                              final args = Map<String, dynamic>.from(call.arguments as Map);
+                              appUpdateBannerNotifier.value = null;
+                              messenger?.showSnackBar(
+                                SnackBar(
+                                  content: Text('⚠️ Gagal unduh update: ${args['error'] ?? 'Cek internet'}'),
+                                  backgroundColor: Colors.orange,
+                                  action: SnackBarAction(
+                                    label: 'Browser',
+                                    textColor: Colors.white,
+                                    onPressed: () {
+                                      launchUrl(Uri.parse(downloadUrl), mode: LaunchMode.externalApplication);
+                                    },
+                                  ),
+                                ),
+                              );
+                            }
                           });
+                        }
+
+                        appUpdateBannerNotifier.value = 'Unduh v$latestVersion (0%)';
+                        messenger?.showSnackBar(
+                          SnackBar(
+                            content: Text('⬇️ Mengunduh update v$latestVersion di belakang layar... Anda tetap bisa pakai aplikasi!'),
+                            backgroundColor: const Color(0xFF4F46E5),
+                            duration: const Duration(seconds: 4),
+                          ),
+                        );
+                        try {
+                          await _appUpdaterChannel.invokeMethod('downloadAndInstallApk', {
+                            'url': downloadUrl,
+                            'version': latestVersion,
+                          });
+                        } catch (_) {
+                          appUpdateBannerNotifier.value = null;
+                          await launchUrl(Uri.parse(downloadUrl), mode: LaunchMode.externalApplication);
                         }
                       },
                     ),

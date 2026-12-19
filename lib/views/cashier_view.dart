@@ -1928,46 +1928,25 @@ class _CashierViewState extends State<CashierView> {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(20),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF06B6D4).withOpacity(0.1),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(Icons.qr_code_scanner_rounded, size: 48, color: Color(0xFF0891B2)),
+                                      Icon(
+                                        Icons.shopping_cart_outlined,
+                                        size: 38,
+                                        color: isDark ? Colors.grey.shade600 : Colors.grey.shade400,
                                       ),
-                                      const SizedBox(height: 14),
+                                      const SizedBox(height: 10),
                                       const Text(
                                         'Siap Melayani Transaksi',
-                                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                                       ),
-                                      const SizedBox(height: 6),
+                                      const SizedBox(height: 4),
                                       Text(
-                                        'Ketik nama barang di atas atau scan barcode.\nProduk yang dipilih langsung masuk ke daftar ini.',
+                                        'Ketik nama barang di atas atau langsung tembak barcode dengan scanner.',
                                         textAlign: TextAlign.center,
-                                        style: TextStyle(fontSize: 13, color: Colors.grey.shade500, height: 1.4),
+                                        style: TextStyle(fontSize: 12.5, color: Colors.grey.shade500, height: 1.4),
                                       ),
-                                      const SizedBox(height: 16),
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF0A1632),
-                                          foregroundColor: Colors.white,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                        ),
-                                        icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF22D3EE)),
-                                        label: const Text('Scan Barcode Sekarang', style: TextStyle(fontWeight: FontWeight.bold)),
-                                        onPressed: () async {
-                                          final scanned = await showCameraBarcodeScanner(context);
-                                          if (scanned != null && scanned.isNotEmpty) {
-                                            await _handleBarcodeScanned(scanned);
-                                          }
-                                        },
-                                      ),
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 8),
                                       Text(
-                                        '${allDocs.length} produk terdaftar • Support Scanner USB / Bluetooth',
+                                        '${allDocs.length} produk terdaftar • Siap Scanner Bluetooth / USB',
                                         style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
                                       ),
                                     ],

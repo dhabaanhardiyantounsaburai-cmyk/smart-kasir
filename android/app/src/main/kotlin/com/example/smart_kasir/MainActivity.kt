@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,18 +17,25 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val qrisChannelName = "com.ryustudio.smartkasir/qris_bridge"
     private val btChannelName = "com.ryustudio.smartkasir/bt_printer"
+    private val updaterChannelName = "com.ryustudio.smartkasir/app_updater"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val btExecutor = Executors.newSingleThreadExecutor()
+    private val updateExecutor = Executors.newSingleThreadExecutor()
 
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val btPermissionRequestCode = 9101
@@ -338,6 +346,128 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 3. Channel In-App Background APK Updater (Download di belakang layar + langsung buka Installer Android)
+        val updaterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, updaterChannelName)
+        updaterChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "downloadAndInstallApk" -> {
+                    val urlStr = call.argument<String>("url") ?: ""
+                    val version = call.argument<String>("version") ?: "latest"
+                    if (urlStr.isEmpty()) {
+                        result.success(mapOf("ok" to false, "error" to "URL update kosong."))
+                        return@setMethodCallHandler
+                    }
+                    result.success(mapOf("ok" to true))
+
+                    updateExecutor.execute {
+                        try {
+                            val updatesDir = File(cacheDir, "updates")
+                            if (!updatesDir.exists()) updatesDir.mkdirs()
+                            val outFile = File(updatesDir, "SmartKasir-v$version.apk")
+                            if (outFile.exists()) outFile.delete()
+
+                            var currentUrl = urlStr
+                            var conn: HttpURLConnection
+                            var redirects = 0
+                            while (true) {
+                                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                                    instanceFollowRedirects = true
+                                    connectTimeout = 20000
+                                    readTimeout = 30000
+                                    requestMethod = "GET"
+                                }
+                                val code = conn.responseCode
+                                if (code in 301..308 && redirects < 6) {
+                                    val loc = conn.getHeaderField("Location") ?: break
+                                    conn.disconnect()
+                                    currentUrl = loc
+                                    redirects++
+                                } else {
+                                    break
+                                }
+                            }
+
+                            if (conn.responseCode !in 200..299) {
+                                throw IOException("HTTP ${conn.responseCode}")
+                            }
+
+                            val totalBytes = conn.contentLengthLong
+                            var downloaded = 0L
+                            var lastPct = -1
+                            conn.inputStream.use { input ->
+                                FileOutputStream(outFile).use { output ->
+                                    val buf = ByteArray(16384)
+                                    var read: Int
+                                    while (input.read(buf).also { read = it } != -1) {
+                                        output.write(buf, 0, read)
+                                        downloaded += read
+                                        if (totalBytes > 0) {
+                                            val pct = ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                            if (pct != lastPct && (pct % 2 == 0 || pct == 100)) {
+                                                lastPct = pct
+                                                mainHandler.post {
+                                                    updaterChannel.invokeMethod(
+                                                        "onDownloadProgress",
+                                                        mapOf("progress" to pct, "version" to version)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    output.flush()
+                                }
+                            }
+                            conn.disconnect()
+
+                            mainHandler.post {
+                                updaterChannel.invokeMethod(
+                                    "onDownloadComplete",
+                                    mapOf("version" to version, "path" to outFile.absolutePath)
+                                )
+                                installApkFile(outFile)
+                            }
+                        } catch (e: Exception) {
+                            mainHandler.post {
+                                updaterChannel.invokeMethod(
+                                    "onDownloadError",
+                                    mapOf("error" to (e.message ?: "Gagal mengunduh update."))
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "installApk" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    val file = File(path)
+                    if (file.exists()) {
+                        installApkFile(file)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun installApkFile(file: File) {
+        try {
+            val uri: Uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
