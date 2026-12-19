@@ -88,6 +88,7 @@ class _CashierViewState extends State<CashierView> {
   // Global Auto-Scan Listener untuk Barcode Scanner Bluetooth (HID) / USB / 2.4GHz
   final StringBuffer _scanBuffer = StringBuffer();
   DateTime _lastScanKeyTime = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _scanBurstTimer;
 
   @override
   void initState() {
@@ -97,9 +98,36 @@ class _CashierViewState extends State<CashierView> {
 
   @override
   void dispose() {
+    _scanBurstTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  String _extractScannerChar(KeyEvent event) {
+    final ch = event.character;
+    if (ch != null && ch.length == 1 && RegExp(r'[a-zA-Z0-9\-_.]').hasMatch(ch)) {
+      return ch;
+    }
+    final label = event.logicalKey.keyLabel;
+    if (label.length == 1 && RegExp(r'[a-zA-Z0-9\-_.]').hasMatch(label)) {
+      return label;
+    }
+    if (label.startsWith('Numpad ') && label.length == 8) {
+      final d = label.substring(7);
+      if (RegExp(r'[0-9]').hasMatch(d)) return d;
+    }
+    return '';
+  }
+
+  void _flushScanBuffer() {
+    _scanBurstTimer?.cancel();
+    final code = _scanBuffer.toString().trim();
+    _scanBuffer.clear();
+    if (code.length >= 4 && mounted) {
+      SystemSound.play(SystemSoundType.click);
+      _handleBarcodeScanned(code);
+    }
   }
 
   bool _handleHardwareKey(KeyEvent event) {
@@ -111,26 +139,30 @@ class _CashierViewState extends State<CashierView> {
     if (focusedWidget is EditableText) return false;
 
     final now = DateTime.now();
-    if (now.difference(_lastScanKeyTime).inMilliseconds > 300) {
+    if (now.difference(_lastScanKeyTime).inMilliseconds > 350) {
       _scanBuffer.clear();
     }
     _lastScanKeyTime = now;
 
     if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-      final code = _scanBuffer.toString().trim();
-      _scanBuffer.clear();
-      if (code.length >= 4) {
-        SystemSound.play(SystemSoundType.click);
-        _handleBarcodeScanned(code);
+        event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+        event.logicalKey == LogicalKeyboardKey.tab) {
+      if (_scanBuffer.length >= 4) {
+        _flushScanBuffer();
         return true;
       }
+      _scanBuffer.clear();
       return false;
     }
 
-    final ch = event.character;
-    if (ch != null && ch.length == 1 && RegExp(r'[a-zA-Z0-9\-_.]').hasMatch(ch)) {
+    final ch = _extractScannerChar(event);
+    if (ch.isNotEmpty) {
       _scanBuffer.write(ch);
+      // Jika scanner Bluetooth tidak mengirim tombol Enter di akhir, auto-submit setelah burst >= 6 karakter berhenti 180ms
+      _scanBurstTimer?.cancel();
+      if (_scanBuffer.length >= 6) {
+        _scanBurstTimer = Timer(const Duration(milliseconds: 180), _flushScanBuffer);
+      }
     }
     return false;
   }
