@@ -267,6 +267,32 @@ class OwnerMonitorService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        try {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val ownerId = prefs.getString("owner_id", "") ?: ""
+            if (ownerId.isNotBlank()) {
+                val restartIntent = Intent(applicationContext, OwnerMonitorRestartReceiver::class.java).apply {
+                    action = OwnerMonitorRestartReceiver.ACTION_RESTART_MONITOR
+                }
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    PendingIntent.FLAG_ONE_SHOT
+                }
+                val pi = PendingIntent.getBroadcast(applicationContext, 9109, restartIntent, flags)
+                val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                val triggerAt = System.currentTimeMillis() + 3000L
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    am.set(android.app.AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            }
+        } catch (_: Exception) {}
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         pollFuture?.cancel(true)
         scheduler.shutdownNow()

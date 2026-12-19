@@ -35,6 +35,23 @@ class OwnerNotificationService {
     }
   }
 
+  static Future<bool> isBatteryOptimizationIgnored() async {
+    if (kIsWeb) return true;
+    try {
+      final res = await _channel.invokeMethod<bool>('isBatteryOptimizationIgnored');
+      return res ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> requestIgnoreBatteryOptimization() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod('requestIgnoreBatteryOptimization');
+    } catch (_) {}
+  }
+
   static Future<void> openBatterySettings() async {
     if (kIsWeb) return;
     try {

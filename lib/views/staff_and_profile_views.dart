@@ -974,8 +974,8 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                               ),
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.battery_saver_rounded, size: 18),
-                                label: const Text('Bebaskan Hemat Baterai'),
-                                onPressed: () => OwnerNotificationService.openBatterySettings(),
+                                label: const Text('Bebaskan Hemat Baterai (1 Klik)'),
+                                onPressed: () => OwnerNotificationService.requestIgnoreBatteryOptimization(),
                               ),
                             ],
                           ),

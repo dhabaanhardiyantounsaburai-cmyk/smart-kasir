@@ -1144,7 +1144,56 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     OwnerNotificationService.startListeningForOwner(ownerId: _activeStoreId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkForAppUpdate(context);
+      _promptBatteryExemptionIfNeeded();
     });
+  }
+
+  Future<void> _promptBatteryExemptionIfNeeded() async {
+    if (kIsWeb) return;
+    try {
+      final ignored = await OwnerNotificationService.isBatteryOptimizationIgnored();
+      if (ignored) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('smart_kasir_battery_prompted') == true) return;
+      await prefs.setBool('smart_kasir_battery_prompted', true);
+      if (!mounted) return;
+
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.notifications_active_rounded, color: Color(0xFF4F46E5)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Aktifkan Notifikasi Real-Time?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Izinkan SMART KASIR berjalan tanpa batasan baterai agar notifikasi transaksi, perubahan harga, dan QRIS tetap masuk meski layar HP terkunci.',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nanti')),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.bolt_rounded, size: 18),
+              label: const Text('Izinkan (1 Klik)'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                OwnerNotificationService.requestIgnoreBatteryOptimization();
+              },
+            ),
+          ],
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> _ensureOwnerUidBackfill() async {
