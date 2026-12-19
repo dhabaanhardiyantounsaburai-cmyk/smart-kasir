@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'printer_service.dart';
 
 /// Ambil atau buat ID unik permanen untuk perangkat ini (untuk lock 1 perangkat per staff)
 Future<String> getOrCreateDeviceId() async {
@@ -252,160 +254,469 @@ void showReceiptDialog({
   double? cashReceived,
   double? changeAmount,
   String? transactionId,
+  String paymentMethod = 'Tunai',
   VoidCallback? onClose,
 }) {
+  bool isPrinting = false;
+
   showDialog(
     context: context,
     barrierDismissible: onClose == null,
     builder: (ctx) {
-      return AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: EdgeInsets.zero,
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: SingleChildScrollView(
-            child: Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: DefaultTextStyle(
-                style: const TextStyle(color: Color(0xFF0F172A), fontFamily: 'monospace'),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (logoBase64.isNotEmpty || logoUrl.isNotEmpty) ...[
-                      StoreLogoWidget(
-                        logoBase64: logoBase64,
-                        logoUrl: logoUrl,
-                        size: 54,
-                        borderRadius: 12,
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    Text(
-                      storeName.toUpperCase(),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.5,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                    if (storeAddress.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        storeAddress,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                      ),
-                    ],
-                    if (storePhone.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'Telp: $storePhone',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    _dashedDivider(),
-                    const SizedBox(height: 8),
-                    _receiptMetaRow('Tanggal', formatTanggalPendek(timestamp)),
-                    _receiptMetaRow('Jam', formatJam(timestamp)),
-                    _receiptMetaRow('Kasir', cashierName),
-                    if (transactionId != null && transactionId.isNotEmpty)
-                      _receiptMetaRow('No. Struk', '#${transactionId.substring(0, transactionId.length > 6 ? 6 : transactionId.length).toUpperCase()}'),
-                    const SizedBox(height: 8),
-                    _dashedDivider(),
-                    const SizedBox(height: 8),
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> handlePrint() async {
+            setDialogState(() => isPrinting = true);
+            final res = await ThermalPrinterService.printReceipt(
+              storeName: storeName,
+              storeAddress: storeAddress,
+              storePhone: storePhone,
+              cashierName: cashierName,
+              timestamp: timestamp,
+              items: items,
+              total: total,
+              cashReceived: cashReceived,
+              changeAmount: changeAmount,
+              transactionId: transactionId,
+              paymentMethod: paymentMethod,
+              allowBrowserFallback: true,
+            );
+            if (ctx.mounted) setDialogState(() => isPrinting = false);
+            if (context.mounted) {
+              if (res['ok'] == true) {
+                final mode = res['mode'] == 'direct'
+                    ? 'Printer Thermal (${ThermalPrinterService.connectedPrinterName})'
+                    : 'Cetak Browser (58mm/80mm)';
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('🖨️ Struk dikirim ke $mode'),
+                    backgroundColor: const Color(0xFF10B981),
+                    duration: const Duration(seconds: 2),
+                  ),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Gagal cetak: ${res['error'] ?? 'Cek koneksi printer'}'),
+                    backgroundColor: Colors.redAccent,
+                  ),
+                );
+              }
+            }
+          }
 
-                    ...items.map((item) {
-                      final name = (item['name'] ?? '').toString();
-                      final qty = (item['qty'] ?? 0) as num;
-                      final unit = (item['unit'] ?? 'Pcs').toString();
-                      final price = (item['price'] ?? 0) as num;
-                      final subTotal = (item['subTotal'] ?? (price * qty)) as num;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            const SizedBox(height: 2),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            contentPadding: EdgeInsets.zero,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: SingleChildScrollView(
+                child: Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: DefaultTextStyle(
+                    style: const TextStyle(color: Color(0xFF0F172A), fontFamily: 'monospace'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (logoBase64.isNotEmpty || logoUrl.isNotEmpty) ...[
+                          StoreLogoWidget(
+                            logoBase64: logoBase64,
+                            logoUrl: logoUrl,
+                            size: 54,
+                            borderRadius: 12,
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        Text(
+                          storeName.toUpperCase(),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        if (storeAddress.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            storeAddress,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                          ),
+                        ],
+                        if (storePhone.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Telp: $storePhone',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        _dashedDivider(),
+                        const SizedBox(height: 8),
+                        _receiptMetaRow('Tanggal', formatTanggalPendek(timestamp)),
+                        _receiptMetaRow('Jam', formatJam(timestamp)),
+                        _receiptMetaRow('Kasir', cashierName),
+                        _receiptMetaRow('Bayar', paymentMethod),
+                        if (transactionId != null && transactionId.isNotEmpty)
+                          _receiptMetaRow('No. Struk', '#${transactionId.substring(0, transactionId.length > 6 ? 6 : transactionId.length).toUpperCase()}'),
+                        const SizedBox(height: 8),
+                        _dashedDivider(),
+                        const SizedBox(height: 8),
+
+                        ...items.map((item) {
+                          final name = (item['name'] ?? '').toString();
+                          final qty = (item['qty'] ?? 0) as num;
+                          final unit = (item['unit'] ?? 'Pcs').toString();
+                          final price = (item['price'] ?? 0) as num;
+                          final subTotal = (item['subTotal'] ?? (price * qty)) as num;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '${formatQty(qty)} $unit x ${formatRupiah(price)}',
-                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
-                                ),
-                                Text(
-                                  formatRupiah(subTotal),
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                const SizedBox(height: 2),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      '${formatQty(qty)} $unit x ${formatRupiah(price)}',
+                                      style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                                    ),
+                                    Text(
+                                      formatRupiah(subTotal),
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
+                          );
+                        }),
+
+                        const SizedBox(height: 4),
+                        _dashedDivider(),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('TOTAL', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                            Text(
+                              formatRupiah(total),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                            ),
                           ],
                         ),
-                      );
-                    }),
-
-                    const SizedBox(height: 4),
-                    _dashedDivider(),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('TOTAL', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                        if (cashReceived != null && cashReceived > 0) ...[
+                          const SizedBox(height: 4),
+                          _receiptMetaRow('Bayar $paymentMethod', formatRupiah(cashReceived)),
+                          _receiptMetaRow('Kembalian', formatRupiah(changeAmount ?? (cashReceived - total))),
+                        ],
+                        const SizedBox(height: 12),
+                        _dashedDivider(),
+                        const SizedBox(height: 10),
                         Text(
-                          formatRupiah(total),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                          'Terima kasih telah berbelanja!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: isPrinting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.print_rounded, size: 18),
+                            label: Text(
+                              isPrinting
+                                  ? 'Mencetak...'
+                                  : (ThermalPrinterService.isConnected ? 'Cetak ke Printer Thermal' : 'Cetak Struk'),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            onPressed: isPrinting ? null : handlePrint,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF4F46E5),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(onClose != null ? 'Selesai / Transaksi Baru' : 'Tutup Struk'),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              if (onClose != null) onClose();
+                            },
+                          ),
                         ),
                       ],
                     ),
-                    if (cashReceived != null && cashReceived > 0) ...[
-                      const SizedBox(height: 4),
-                      _receiptMetaRow('Bayar Tunai', formatRupiah(cashReceived)),
-                      _receiptMetaRow('Kembalian', formatRupiah(changeAmount ?? (cashReceived - total))),
-                    ],
-                    const SizedBox(height: 12),
-                    _dashedDivider(),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Terima kasih telah berbelanja!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+/// Dialog cepat koneksi Printer Thermal (Bluetooth BLE / Classic COM / Tes Cetak) yang bisa diakses dari Kasir
+void showQuickPrinterSetupDialog({
+  required BuildContext context,
+  String storeName = 'SMART KASIR',
+  VoidCallback? onStateChanged,
+}) async {
+  int paperMm = await ThermalPrinterService.getPaperWidthMm();
+  bool autoPrint = await ThermalPrinterService.isAutoPrintEnabled();
+  bool isBusy = false;
+  String statusNote = '';
+
+  if (!context.mounted) return;
+
+  showDialog(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (context, setDialogState) {
+        final connected = ThermalPrinterService.isConnected;
+        final printerName = ThermalPrinterService.connectedPrinterName;
+
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.print_rounded, color: Color(0xFF4F46E5)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Koneksi Printer Thermal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: connected
+                          ? const Color(0xFF10B981).withOpacity(0.12)
+                          : Colors.grey.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: connected ? const Color(0xFF10B981) : Colors.grey.withOpacity(0.3),
+                      ),
                     ),
-                    const SizedBox(height: 18),
+                    child: Row(
+                      children: [
+                        Icon(
+                          connected ? Icons.bluetooth_connected_rounded : Icons.bluetooth_disabled_rounded,
+                          color: connected ? const Color(0xFF059669) : Colors.grey.shade600,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            connected ? 'Terhubung: $printerName' : 'Belum terhubung ke printer Bluetooth/USB',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              color: connected ? const Color(0xFF059669) : Colors.grey.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Ukuran Kertas Thermal:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('58 mm (Mini)'),
+                        selected: paperMm == 58,
+                        onSelected: (_) async {
+                          await ThermalPrinterService.setPaperWidthMm(58);
+                          setDialogState(() => paperMm = 58);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('80 mm (Besar)'),
+                        selected: paperMm == 80,
+                        onSelected: (_) async {
+                          await ThermalPrinterService.setPaperWidthMm(80);
+                          setDialogState(() => paperMm = 80);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Auto-Cetak saat Bayar & Cetak', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    value: autoPrint,
+                    activeColor: const Color(0xFF10B981),
+                    onChanged: (v) async {
+                      await ThermalPrinterService.setAutoPrintEnabled(v);
+                      setDialogState(() => autoPrint = v);
+                    },
+                  ),
+                  const Divider(height: 18),
+                  if (kIsWeb) ...[
                     SizedBox(
                       width: double.infinity,
-                      height: 44,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF4F46E5),
                           foregroundColor: Colors.white,
                           elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        icon: const Icon(Icons.check_rounded, size: 18),
-                        label: Text(onClose != null ? 'Selesai / Transaksi Baru' : 'Tutup Struk'),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          if (onClose != null) onClose();
-                        },
+                        icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
+                        label: const Text('Sambungkan Bluetooth (BLE)', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: isBusy
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  isBusy = true;
+                                  statusNote = 'Mencari printer Bluetooth BLE...';
+                                });
+                                final res = await ThermalPrinterService.connectBluetooth();
+                                setDialogState(() {
+                                  isBusy = false;
+                                  statusNote = res['ok'] == true
+                                      ? '✅ Berhasil terhubung ke ${res['name']}!'
+                                      : '⚠️ ${res['error']}';
+                                });
+                                onStateChanged?.call();
+                              },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0891B2),
+                          side: const BorderSide(color: Color(0xFF0891B2)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.usb_rounded, size: 18),
+                        label: const Text('Bluetooth Classic / USB (Port COM)', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: isBusy
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  isBusy = true;
+                                  statusNote = 'Pilih port COM printer (RPP02N / Eppos / Panda / USB)...';
+                                });
+                                final res = await ThermalPrinterService.connectSerial();
+                                setDialogState(() {
+                                  isBusy = false;
+                                  statusNote = res['ok'] == true
+                                      ? '✅ Berhasil terhubung ke ${res['name']}!'
+                                      : '⚠️ ${res['error']}';
+                                });
+                                onStateChanged?.call();
+                              },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '💡 Gunakan Chrome/Edge. Jika printer tidak muncul di BLE (misal RPP02N/Eppos/Panda), pairing dulu di Bluetooth Windows lalu klik tombol "Bluetooth Classic / USB (Port COM)".',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.35),
+                    ),
+                  ] else ...[
+                    Text(
+                      'ℹ️ Koneksi Bluetooth langsung saat ini aktif untuk versi Web (Chrome/Edge). Versi Android Bluetooth segera menyusul di update berikutnya.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                  ],
+                  if (statusNote.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      statusNote,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: statusNote.startsWith('✅') ? const Color(0xFF059669) : Colors.orange.shade800,
                       ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
-        ),
-      );
-    },
+          actions: [
+            if (connected)
+              TextButton(
+                onPressed: isBusy
+                    ? null
+                    : () async {
+                        await ThermalPrinterService.disconnect();
+                        setDialogState(() => statusNote = 'Koneksi printer diputus.');
+                        onStateChanged?.call();
+                      },
+                child: const Text('Putuskan', style: TextStyle(color: Colors.redAccent)),
+              ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.receipt_long_rounded, size: 16),
+              label: const Text('Tes Cetak'),
+              onPressed: isBusy
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        isBusy = true;
+                        statusNote = 'Mengirim struk uji coba...';
+                      });
+                      final res = await ThermalPrinterService.printTestReceipt(storeName: storeName);
+                      setDialogState(() {
+                        isBusy = false;
+                        statusNote = res['ok'] == true
+                            ? '✅ Struk tes berhasil dikirim!'
+                            : '⚠️ ${res['error']}';
+                      });
+                    },
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+          ],
+        );
+      },
+    ),
   );
 }
 

@@ -8,7 +8,7 @@
     ],
     "headers": [
       {
-        "source": "/@(index.html|flutter_bootstrap.js|flutter_service_worker.js|main.dart.js|version.json)",
+        "source": "/@(index.html|flutter_bootstrap.js|flutter_service_worker.js|main.dart.js|version.json|printer_bridge.js)",
         "headers": [
           {
             "key": "Cache-Control",

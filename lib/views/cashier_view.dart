@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../utils.dart';
 import '../barcode_service.dart';
 import '../voice_qris_service.dart';
+import '../printer_service.dart';
 
 class CashierView extends StatefulWidget {
   final String ownerId;
@@ -1178,6 +1179,34 @@ class _CashierViewState extends State<CashierView> {
       return;
     }
 
+    // Auto-cetak langsung ke Printer Thermal jika sudah terhubung & auto-print aktif
+    if (ThermalPrinterService.isConnected && await ThermalPrinterService.isAutoPrintEnabled()) {
+      final printRes = await ThermalPrinterService.printReceipt(
+        storeName: widget.storeName,
+        storeAddress: widget.storeAddress,
+        storePhone: widget.storePhone,
+        cashierName: widget.cashierName,
+        timestamp: now,
+        items: receiptItems,
+        total: paidTotal,
+        cashReceived: cashReceived,
+        changeAmount: changeAmount,
+        transactionId: transRef.id,
+        paymentMethod: paymentMethod,
+        allowBrowserFallback: false,
+      );
+      if (mounted && printRes['ok'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('🖨️ Struk otomatis tercetak ke ${ThermalPrinterService.connectedPrinterName}!'),
+            backgroundColor: const Color(0xFF10B981),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+
+    if (!mounted) return;
     showReceiptDialog(
       context: context,
       storeName: widget.storeName,
@@ -1192,6 +1221,7 @@ class _CashierViewState extends State<CashierView> {
       cashReceived: cashReceived,
       changeAmount: changeAmount,
       transactionId: transRef.id,
+      paymentMethod: paymentMethod,
       onClose: () {
         if (mounted) setState(() => _cart.clear());
       },
@@ -1731,11 +1761,15 @@ class _CashierViewState extends State<CashierView> {
 
                 const SizedBox(height: 12),
 
-                // 3. HEADER DAFTAR BELANJA + TOMBOL TAHAN (NEXT PELANGGAN 1-KLIK)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // 3. HEADER DAFTAR BELANJA + TOMBOL PRINTER + NEXT PELANGGAN 1-KLIK
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(Icons.shopping_cart_rounded, color: Color(0xFF4F46E5), size: 20),
                         const SizedBox(width: 8),
@@ -1745,10 +1779,63 @@ class _CashierViewState extends State<CashierView> {
                         ),
                       ],
                     ),
-                    if (_cart.isNotEmpty)
-                      Wrap(
-                        spacing: 4,
-                        children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () => showQuickPrinterSetupDialog(
+                            context: context,
+                            storeName: widget.storeName,
+                            onStateChanged: () {
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: ThermalPrinterService.isConnected
+                                  ? const Color(0xFF10B981).withOpacity(0.14)
+                                  : const Color(0xFF4F46E5).withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: ThermalPrinterService.isConnected
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFF4F46E5).withOpacity(0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  ThermalPrinterService.isConnected
+                                      ? Icons.print_rounded
+                                      : Icons.bluetooth_searching_rounded,
+                                  size: 15,
+                                  color: ThermalPrinterService.isConnected
+                                      ? const Color(0xFF059669)
+                                      : const Color(0xFF4F46E5),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  ThermalPrinterService.isConnected
+                                      ? ThermalPrinterService.connectedPrinterName
+                                      : 'Printer',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: ThermalPrinterService.isConnected
+                                        ? const Color(0xFF059669)
+                                        : const Color(0xFF4F46E5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_cart.isNotEmpty) ...[
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFFD97706),
@@ -1768,7 +1855,8 @@ class _CashierViewState extends State<CashierView> {
                             onPressed: () => setState(() => _cart.clear()),
                           ),
                         ],
-                      ),
+                      ],
+                    ),
                   ],
                 ),
                 const Divider(),

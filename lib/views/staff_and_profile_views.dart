@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import '../utils.dart';
 import '../barcode_service.dart';
 import '../voice_qris_service.dart';
+import '../printer_service.dart';
 
 // ==========================================
 // MANAJEMEN STAFF
@@ -398,6 +399,9 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   bool _voiceEnabled = true;
   bool _qrisBridgeEnabled = false;
   bool _notifAccessGranted = false;
+  int _paperWidthMm = 58;
+  bool _autoPrintEnabled = true;
+  bool _isPrinterBusy = false;
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -421,6 +425,8 @@ class _StoreProfileViewState extends State<StoreProfileView> {
     _voiceEnabled = await isVoiceNotificationEnabled();
     _qrisBridgeEnabled = await QrisOwnerBridge.isEnabled();
     _notifAccessGranted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+    _paperWidthMm = await ThermalPrinterService.getPaperWidthMm();
+    _autoPrintEnabled = await ThermalPrinterService.isAutoPrintEnabled();
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -598,6 +604,218 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                   const SizedBox(height: 28),
                   const Divider(),
                   const SizedBox(height: 16),
+
+                  // ==========================================
+                  // PENGATURAN PRINTER THERMAL (BLUETOOTH / USB)
+                  // ==========================================
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF4F46E5).withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.32)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.print_rounded, color: Color(0xFF4F46E5), size: 22),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Printer Thermal (Bluetooth / USB)',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: ThermalPrinterService.isConnected
+                                    ? const Color(0xFF10B981).withOpacity(0.15)
+                                    : Colors.grey.withOpacity(0.16),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.circle,
+                                    size: 8,
+                                    color: ThermalPrinterService.isConnected ? const Color(0xFF10B981) : Colors.grey,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    ThermalPrinterService.isConnected
+                                        ? 'Terhubung: ${ThermalPrinterService.connectedPrinterName}'
+                                        : 'Belum Terhubung',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: ThermalPrinterService.isConnected
+                                          ? const Color(0xFF059669)
+                                          : Colors.grey.shade700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Hubungkan printer kasir thermal 58mm / 80mm langsung dari browser Chrome/Edge tanpa ribet. Mendukung Bluetooth BLE, Bluetooth Classic (Port COM), maupun USB.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            const Text('Ukuran Kertas: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('58 mm'),
+                              selected: _paperWidthMm == 58,
+                              onSelected: (_) async {
+                                await ThermalPrinterService.setPaperWidthMm(58);
+                                if (mounted) setState(() => _paperWidthMm = 58);
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('80 mm'),
+                              selected: _paperWidthMm == 80,
+                              onSelected: (_) async {
+                                await ThermalPrinterService.setPaperWidthMm(80);
+                                if (mounted) setState(() => _paperWidthMm = 80);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Auto-Cetak Struk saat Bayar & Cetak', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          subtitle: const Text('Begitu transaksi lunas, struk langsung tercetak otomatis ke printer thermal', style: TextStyle(fontSize: 12)),
+                          value: _autoPrintEnabled,
+                          activeColor: const Color(0xFF10B981),
+                          onChanged: (v) async {
+                            await ThermalPrinterService.setAutoPrintEnabled(v);
+                            if (mounted) setState(() => _autoPrintEnabled = v);
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (kIsWeb) ...[
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF4F46E5),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
+                                label: const Text('Sambungkan Bluetooth (BLE)', style: TextStyle(fontWeight: FontWeight.bold)),
+                                onPressed: _isPrinterBusy
+                                    ? null
+                                    : () async {
+                                        setState(() => _isPrinterBusy = true);
+                                        final res = await ThermalPrinterService.connectBluetooth();
+                                        if (mounted) {
+                                          setState(() => _isPrinterBusy = false);
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                res['ok'] == true
+                                                    ? '✅ Printer Bluetooth terhubung: ${res['name']}'
+                                                    : '⚠️ ${res['error']}',
+                                              ),
+                                              backgroundColor: res['ok'] == true ? const Color(0xFF10B981) : Colors.orange,
+                                            ),
+                                          );
+                                        }
+                                      },
+                              ),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF0891B2),
+                                  side: const BorderSide(color: Color(0xFF0891B2)),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                icon: const Icon(Icons.usb_rounded, size: 18),
+                                label: const Text('Bluetooth Classic / USB (COM)', style: TextStyle(fontWeight: FontWeight.bold)),
+                                onPressed: _isPrinterBusy
+                                    ? null
+                                    : () async {
+                                        setState(() => _isPrinterBusy = true);
+                                        final res = await ThermalPrinterService.connectSerial();
+                                        if (mounted) {
+                                          setState(() => _isPrinterBusy = false);
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                res['ok'] == true
+                                                    ? '✅ Printer Serial/COM terhubung: ${res['name']}'
+                                                    : '⚠️ ${res['error']}',
+                                              ),
+                                              backgroundColor: res['ok'] == true ? const Color(0xFF10B981) : Colors.orange,
+                                            ),
+                                          );
+                                        }
+                                      },
+                              ),
+                            ],
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                              label: const Text('Tes Cetak Struk'),
+                              onPressed: _isPrinterBusy
+                                  ? null
+                                  : () async {
+                                      setState(() => _isPrinterBusy = true);
+                                      final res = await ThermalPrinterService.printTestReceipt(
+                                        storeName: _nameCtrl.text.trim().isEmpty ? 'SMART KASIR' : _nameCtrl.text.trim(),
+                                      );
+                                      if (mounted) {
+                                        setState(() => _isPrinterBusy = false);
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              res['ok'] == true
+                                                  ? '🖨️ Struk uji coba berhasil dikirim!'
+                                                  : '⚠️ ${res['error']}',
+                                            ),
+                                            backgroundColor: res['ok'] == true ? const Color(0xFF10B981) : Colors.orange,
+                                          ),
+                                        );
+                                      }
+                                    },
+                            ),
+                            if (ThermalPrinterService.isConnected)
+                              TextButton.icon(
+                                icon: const Icon(Icons.link_off_rounded, color: Colors.redAccent, size: 18),
+                                label: const Text('Putuskan', style: TextStyle(color: Colors.redAccent)),
+                                onPressed: () async {
+                                  await ThermalPrinterService.disconnect();
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                        if (kIsWeb) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '💡 Tips: Printer thermal murah (RPP02N, Eppos, Panda, VSC) umumnya memakai Bluetooth Classic. Pairing dulu lewat pengaturan Bluetooth Windows/Mac, lalu klik "Bluetooth Classic / USB (COM)".',
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.35),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
 
                   // ==========================================
                   // PENGATURAN QRIS, SUARA & AUTO-VERIFIKASI
