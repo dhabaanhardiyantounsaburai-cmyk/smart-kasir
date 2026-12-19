@@ -2,6 +2,10 @@ package com.example.smart_kasir
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -9,6 +13,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -16,6 +21,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -33,6 +39,9 @@ class MainActivity : FlutterActivity() {
     private val qrisChannelName = "com.ryustudio.smartkasir/qris_bridge"
     private val btChannelName = "com.ryustudio.smartkasir/bt_printer"
     private val updaterChannelName = "com.ryustudio.smartkasir/app_updater"
+    private val ownerNotifChannelName = "com.ryustudio.smartkasir/owner_notif"
+    private val ownerAlertChannelId = "smart_kasir_owner_alerts"
+    private val notifPermissionRequestCode = 9102
     private val mainHandler = Handler(Looper.getMainLooper())
     private val btExecutor = Executors.newSingleThreadExecutor()
     private val updateExecutor = Executors.newSingleThreadExecutor()
@@ -452,6 +461,119 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 4. Channel Notifikasi Real-Time HP Owner (Lock Screen + Status Bar + Foreground Monitor)
+        val ownerNotifChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ownerNotifChannelName)
+        ownerNotifChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestNotificationPermission" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                notifPermissionRequestCode
+                            )
+                            result.success(false)
+                        } else {
+                            result.success(true)
+                        }
+                    } else {
+                        result.success(true)
+                    }
+                }
+
+                "showNotification" -> {
+                    val title = call.argument<String>("title") ?: "SMART KASIR"
+                    val body = call.argument<String>("body") ?: ""
+                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
+                    showOwnerAlertNotification(title, body, id)
+                    result.success(true)
+                }
+
+                "startBackgroundMonitor" -> {
+                    val storeName = call.argument<String>("storeName") ?: "SMART KASIR"
+                    try {
+                        val svcIntent = Intent(this, OwnerMonitorService::class.java).apply {
+                            putExtra(OwnerMonitorService.EXTRA_STORE_NAME, storeName)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(svcIntent)
+                        } else {
+                            startService(svcIntent)
+                        }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+
+                "stopBackgroundMonitor" -> {
+                    try {
+                        stopService(Intent(this, OwnerMonitorService::class.java))
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun ensureOwnerAlertChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(ownerAlertChannelId) == null) {
+                val ch = NotificationChannel(
+                    ownerAlertChannelId,
+                    "Notifikasi Aktivitas Toko (Owner)",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Notifikasi real-time transaksi kasir, input barang, perubahan harga, dan QRIS masuk."
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 220, 120, 220)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(true)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun showOwnerAlertNotification(title: String, body: String, notifId: Int) {
+        try {
+            ensureOwnerAlertChannel()
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getActivity(this, notifId, launchIntent, pendingFlags)
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            val builder = NotificationCompat.Builder(this, ownerAlertChannelId)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSound(soundUri)
+                .setVibrate(longArrayOf(0, 220, 120, 220))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(notifId, builder.build())
+        } catch (_: Exception) {}
     }
 
     private fun installApkFile(file: File) {

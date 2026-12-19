@@ -10,9 +10,10 @@ class QrisNotificationListener : NotificationListenerService() {
         var onPaymentNotification: ((Map<String, Any>) -> Unit)? = null
 
         private val PAYMENT_KEYWORDS = listOf(
-            "qris", "pembayaran", "diterima", "berhasil", "masuk",
-            "transfer", "gopay", "gobiz", "dana", "ovo", "shopeepay",
-            "bca", "bri", "brimo", "mandiri", "livin", "bni", "seabank", "merchant"
+            "qris", "pembayaran", "diterima", "berhasil", "masuk", "saldo",
+            "transfer", "gopay", "gobiz", "dana", "ovo", "shopeepay", "linkaja",
+            "bca", "mybca", "bri", "brimo", "mandiri", "livin", "bni", "wondr",
+            "seabank", "jago", "blu", "bsi", "cimb", "permata", "merchant", "kasir"
         )
 
         private val RUPIAH_REGEX = Regex(

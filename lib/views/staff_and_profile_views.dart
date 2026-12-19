@@ -11,6 +11,7 @@ import '../utils.dart';
 import '../barcode_service.dart';
 import '../voice_qris_service.dart';
 import '../printer_service.dart';
+import '../owner_notif_service.dart';
 
 // ==========================================
 // MANAJEMEN STAFF
@@ -399,6 +400,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   bool _voiceEnabled = true;
   bool _qrisBridgeEnabled = false;
   bool _notifAccessGranted = false;
+  bool _ownerNotifEnabled = true;
   int _paperWidthMm = 58;
   bool _autoPrintEnabled = true;
   bool _isPrinterBusy = false;
@@ -425,6 +427,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
     _voiceEnabled = await isVoiceNotificationEnabled();
     _qrisBridgeEnabled = await QrisOwnerBridge.isEnabled();
     _notifAccessGranted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+    _ownerNotifEnabled = await OwnerNotificationService.isEnabled();
     _paperWidthMm = await ThermalPrinterService.getPaperWidthMm();
     _autoPrintEnabled = await ThermalPrinterService.isAutoPrintEnabled();
     if (mounted) setState(() => _isLoading = false);
@@ -933,6 +936,41 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                           ),
                         ),
                         if (!kIsWeb) ...[
+                          const Divider(height: 22),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Notifikasi Real-Time HP Owner (Lock Screen)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            subtitle: const Text(
+                              'Tampilkan notifikasi di layar kunci & status bar HP Owner setiap ada transaksi kasir, input barang baru, tambah stok, atau perubahan harga.',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            value: _ownerNotifEnabled,
+                            activeColor: const Color(0xFF10B981),
+                            onChanged: (v) async {
+                              await OwnerNotificationService.setEnabled(v);
+                              if (v) {
+                                await OwnerNotificationService.startListeningForOwner(
+                                  ownerId: widget.ownerId,
+                                  storeName: _nameCtrl.text.trim().isEmpty ? 'SMART KASIR' : _nameCtrl.text.trim(),
+                                );
+                              }
+                              if (mounted) setState(() => _ownerNotifEnabled = v);
+                            },
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                              label: const Text('Tes Notifikasi Lock Screen'),
+                              onPressed: () async {
+                                await OwnerNotificationService.requestPermission();
+                                await OwnerNotificationService.showLocalLockScreenNotification(
+                                  title: '💰 Tes Notifikasi Owner • Rp 25.000',
+                                  body: 'Transaksi & perubahan barang toko langsung muncul di Lock Screen HP Anda!',
+                                );
+                              },
+                            ),
+                          ),
                           const Divider(height: 22),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,

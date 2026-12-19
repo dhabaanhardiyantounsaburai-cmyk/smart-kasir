@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'owner_notif_service.dart';
+import 'utils.dart';
 
 // ==========================================
 // 1. SUARA PEMBAYARAN OTOMATIS (TTS BAHASA INDONESIA)
@@ -303,6 +305,10 @@ class QrisOwnerBridge {
           'verifiedBy': source,
           'paidAt': FieldValue.serverTimestamp(),
         });
+        await OwnerNotificationService.showLocalLockScreenNotification(
+          title: '✅ QRIS Terverifikasi Otomatis',
+          body: 'Pembayaran ${formatRupiah(amount)} dari $source cocok! Kasir otomatis LUNAS & cetak struk.',
+        );
         return true;
       }
     } catch (_) {}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
 import '../barcode_service.dart';
+import '../owner_notif_service.dart';
 
 class ProductManagementView extends StatefulWidget {
   final String ownerId;
@@ -1136,6 +1137,12 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                   if (barcode.isNotEmpty) {
                     saveToGlobalCatalog(barcode, name);
                   }
+                  OwnerNotificationService.logStoreActivity(
+                    ownerId: widget.ownerId,
+                    type: doc == null ? 'product_add' : 'product_edit',
+                    title: doc == null ? '📦 Barang Baru Ditambahkan' : '✏️ Perubahan Data Barang',
+                    body: '$name • Harga ${formatRupiah((payload['price'] ?? 0) as num)} • Stok ${formatQty((payload['stock'] ?? 0) as num)}',
+                  );
                   if (c.mounted) Navigator.pop(c);
                 },
                 child: const Text('Simpan Barang'),
@@ -1452,6 +1459,12 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                         try {
                           await doc.reference.update(updateData).timeout(const Duration(seconds: 2));
                         } catch (_) {}
+                        OwnerNotificationService.logStoreActivity(
+                          ownerId: widget.ownerId,
+                          type: priceChanged ? 'product_price_stock' : 'product_stock',
+                          title: priceChanged ? '📥 Tambah Stok & Ubah Harga' : '📥 Penambahan Stok Barang',
+                          body: '$name • Stok baru: ${formatQty((updateData['stock'] ?? 0) as num)}${priceChanged ? ' • Harga baru: ${formatRupiah(newSell)}' : ''}',
+                        );
                         if (c.mounted) Navigator.pop(c);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -1645,6 +1658,12 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                   try {
                     await doc.reference.update(updateData).timeout(const Duration(seconds: 2));
                   } catch (_) {}
+                  OwnerNotificationService.logStoreActivity(
+                    ownerId: widget.ownerId,
+                    type: 'product_price',
+                    title: '🏷️ Perubahan Harga Barang',
+                    body: '$name • Harga jual baru: ${formatRupiah(sell)} (Modal: ${formatRupiah(cost)})',
+                  );
                   if (c.mounted) Navigator.pop(c);
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(

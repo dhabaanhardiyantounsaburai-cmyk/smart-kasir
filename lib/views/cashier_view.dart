@@ -7,6 +7,7 @@ import '../utils.dart';
 import '../barcode_service.dart';
 import '../voice_qris_service.dart';
 import '../printer_service.dart';
+import '../owner_notif_service.dart';
 
 class CashierView extends StatefulWidget {
   final String ownerId;
@@ -628,6 +629,13 @@ class _CashierViewState extends State<CashierView> {
                   });
 
                   saveToGlobalCatalog(barcode, name);
+                  OwnerNotificationService.logStoreActivity(
+                    ownerId: widget.ownerId,
+                    type: 'product_pending',
+                    title: '⚡ Barang Baru dari Kasir (Pending)',
+                    body: '$name • Harga jual ${formatRupiah(price)} oleh ${widget.cashierName} (perlu lengkapi modal & stok)',
+                    actorName: widget.cashierName,
+                  );
 
                   if (c.mounted) Navigator.pop(c);
                   _addToCart(
@@ -1238,6 +1246,15 @@ class _CashierViewState extends State<CashierView> {
 
     // Putar suara otomatis: "Diterima pembayaran sebesar Rp..., Terima kasih."
     speakPaymentReceived(paidTotal);
+
+    // Kirim notifikasi real-time ke HP Owner (tampil di Lock Screen)
+    OwnerNotificationService.logStoreActivity(
+      ownerId: widget.ownerId,
+      type: 'sale',
+      title: '💰 Transaksi $paymentMethod • ${formatRupiah(paidTotal)}',
+      body: '${currentCartSnapshot.length} item oleh ${widget.cashierName} • ${widget.storeName}',
+      actorName: widget.cashierName,
+    );
 
     if (!mounted) return;
     if (savedOffline) {

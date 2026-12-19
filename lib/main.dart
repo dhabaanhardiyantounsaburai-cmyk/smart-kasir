@@ -11,6 +11,7 @@ import 'firebase_options.dart';
 import 'utils.dart';
 import 'barcode_service.dart';
 import 'voice_qris_service.dart';
+import 'owner_notif_service.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -1109,6 +1110,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     _ensureOwnerUidBackfill();
     _startTransactionNotificationListener();
     QrisOwnerBridge.startForOwner(_activeStoreId);
+    OwnerNotificationService.startListeningForOwner(ownerId: _activeStoreId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkForAppUpdate(context);
     });
@@ -1135,6 +1137,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     _txListenerInitialized = false;
     _startTransactionNotificationListener();
     QrisOwnerBridge.startForOwner(_activeStoreId);
+    OwnerNotificationService.startListeningForOwner(ownerId: _activeStoreId);
   }
 
   void _showAddBranchDialog() {
@@ -1234,6 +1237,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   void dispose() {
     _txSub?.cancel();
     QrisOwnerBridge.stop();
+    OwnerNotificationService.stopListening();
     super.dispose();
   }
 
