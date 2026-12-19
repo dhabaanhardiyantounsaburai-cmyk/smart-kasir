@@ -177,27 +177,39 @@ class _SessionGateState extends State<SessionGate> {
   Future<void> _checkActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
 
+    // 1. Cek sesi Owner yang tersimpan lokal terlebih dahulu (langsung masuk meski setelah update APK / clean RAM)
+    final savedOwnerUid = prefs.getString('owner_uid');
+    if (savedOwnerUid != null && savedOwnerUid.isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          _targetScreen = OwnerDashboardShell(
+            ownerId: savedOwnerUid,
+            toggleTheme: widget.toggleTheme,
+            isDarkMode: widget.isDarkMode,
+          );
+          _checking = false;
+        });
+      }
+      return;
+    }
+
+    // 2. Jika belum ada di prefs (misal baru upgrade dari versi lama), tunggu FirebaseAuth pulihkan user non-null
     User? currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) {
       try {
         currentUser = await FirebaseAuth.instance
             .authStateChanges()
-            .first
-            .timeout(const Duration(seconds: 2));
+            .firstWhere((u) => u != null)
+            .timeout(const Duration(seconds: 3));
       } catch (_) {}
     }
 
-    final savedOwnerUid = prefs.getString('owner_uid');
-    final activeOwnerUid = currentUser?.uid ?? savedOwnerUid;
-
-    if (activeOwnerUid != null && activeOwnerUid.isNotEmpty) {
-      if (savedOwnerUid != activeOwnerUid) {
-        await prefs.setString('owner_uid', activeOwnerUid);
-      }
+    if (currentUser != null) {
+      await prefs.setString('owner_uid', currentUser.uid);
       if (mounted) {
         setState(() {
           _targetScreen = OwnerDashboardShell(
-            ownerId: activeOwnerUid,
+            ownerId: currentUser!.uid,
             toggleTheme: widget.toggleTheme,
             isDarkMode: widget.isDarkMode,
           );

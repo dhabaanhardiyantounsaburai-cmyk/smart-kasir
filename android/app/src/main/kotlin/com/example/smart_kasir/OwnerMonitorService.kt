@@ -12,11 +12,15 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import com.google.firebase.FirebaseApp
-import com.google.firebase.firestore.DocumentChange
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 class OwnerMonitorService : Service() {
 
@@ -67,7 +71,7 @@ class OwnerMonitorService : Service() {
                 try {
                     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
                     val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SmartKasir::NotifWake")
-                    wl.acquire(2500L)
+                    wl.acquire(3000L)
                 } catch (_: Exception) {}
 
                 val rawId = customId ?: (++alertSeq)
@@ -104,9 +108,9 @@ class OwnerMonitorService : Service() {
         }
     }
 
-    private var firestoreListener: ListenerRegistration? = null
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    private var pollFuture: ScheduledFuture<*>? = null
     private var currentOwnerId: String = ""
-    private var initialSnapshotLoaded: Boolean = false
     private val seenDocIds: MutableSet<String> = mutableSetOf()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -151,53 +155,95 @@ class OwnerMonitorService : Service() {
         startForeground(MONITOR_NOTIF_ID, notification)
 
         if (ownerId.isNotBlank()) {
-            startNativeFirestoreListener(ownerId)
+            startHttpsPolling(ownerId)
         }
 
         return START_STICKY
     }
 
-    private fun startNativeFirestoreListener(ownerId: String) {
-        if (currentOwnerId == ownerId && firestoreListener != null) return
-        firestoreListener?.remove()
-        firestoreListener = null
+    private fun startHttpsPolling(ownerId: String) {
+        if (currentOwnerId == ownerId && pollFuture != null && pollFuture?.isCancelled == false) return
+        pollFuture?.cancel(true)
         currentOwnerId = ownerId
-        initialSnapshotLoaded = false
         seenDocIds.clear()
 
+        pollFuture = scheduler.scheduleWithFixedDelay(
+            { pollActivityLogsOnce(ownerId) },
+            1L,
+            5L,
+            TimeUnit.SECONDS
+        )
+    }
+
+    private fun pollActivityLogsOnce(ownerId: String) {
+        var conn: HttpURLConnection? = null
         try {
-            if (FirebaseApp.getApps(applicationContext).isEmpty()) {
-                FirebaseApp.initializeApp(applicationContext)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val lastSeenKey = "last_seen_ms_$ownerId"
+            var lastSeenMs = prefs.getLong(lastSeenKey, 0L)
+
+            val endpoint =
+                "https://firestore.googleapis.com/v1/projects/smart-kasir-948e8/databases/(default)/documents/stores/$ownerId/activity_logs?orderBy=clientTimeMs%20desc&pageSize=8"
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
             }
-            val db = FirebaseFirestore.getInstance()
-            firestoreListener = db.collection("stores")
-                .document(ownerId)
-                .collection("activity_logs")
-                .orderBy("clientTimeMs", Query.Direction.DESCENDING)
-                .limit(15)
-                .addSnapshotListener { snap, err ->
-                    if (err != null || snap == null) return@addSnapshotListener
+            if (conn.responseCode !in 200..299) return
 
-                    if (!initialSnapshotLoaded) {
-                        for (doc in snap.documents) {
-                            seenDocIds.add(doc.id)
-                        }
-                        initialSnapshotLoaded = true
-                        return@addSnapshotListener
-                    }
+            val bodyStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            if (bodyStr.isBlank()) return
 
-                    for (change in snap.documentChanges) {
-                        if (change.type != DocumentChange.Type.ADDED) continue
-                        val doc = change.document
-                        if (seenDocIds.contains(doc.id)) continue
-                        seenDocIds.add(doc.id)
+            val root = JSONObject(bodyStr)
+            val docs = root.optJSONArray("documents") ?: return
+            if (docs.length() == 0) return
 
-                        val title = doc.getString("title") ?: "Aktivitas Toko"
-                        val body = doc.getString("body") ?: ""
-                        showLockScreenAlert(applicationContext, title, body)
-                    }
+            data class LogItem(val id: String, val ms: Long, val title: String, val body: String)
+            val items = mutableListOf<LogItem>()
+            for (i in 0 until docs.length()) {
+                val doc = docs.optJSONObject(i) ?: continue
+                val fullName = doc.optString("name", "")
+                val docId = fullName.substringAfterLast("/")
+                val fields = doc.optJSONObject("fields") ?: continue
+                val msStr = fields.optJSONObject("clientTimeMs")?.optString("integerValue", "0") ?: "0"
+                val ms = msStr.toLongOrNull() ?: 0L
+                val title = fields.optJSONObject("title")?.optString("stringValue", "Aktivitas Toko") ?: "Aktivitas Toko"
+                val text = fields.optJSONObject("body")?.optString("stringValue", "") ?: ""
+                if (docId.isNotEmpty() && ms > 0L) {
+                    items.add(LogItem(docId, ms, title, text))
                 }
-        } catch (_: Exception) {}
+            }
+
+            if (items.isEmpty()) return
+
+            // Pertama kali jalan: tandai log terbaru saat ini agar tidak spam riwayat lama
+            if (lastSeenMs == 0L) {
+                val maxMs = items.maxOf { it.ms }
+                for (it in items) seenDocIds.add(it.id)
+                prefs.edit().putLong(lastSeenKey, maxMs).apply()
+                return
+            }
+
+            // Ambil semua log baru yang lebih baru dari lastSeenMs, urutkan dari paling lama ke terbaru
+            val newItems = items
+                .filter { it.ms > lastSeenMs && !seenDocIds.contains(it.id) }
+                .sortedBy { it.ms }
+
+            if (newItems.isNotEmpty()) {
+                var newestMs = lastSeenMs
+                for (item in newItems) {
+                    seenDocIds.add(item.id)
+                    if (item.ms > newestMs) newestMs = item.ms
+                    showLockScreenAlert(applicationContext, item.title, item.body)
+                }
+                prefs.edit().putLong(lastSeenKey, newestMs).apply()
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {}
+        }
     }
 
     private fun ensureMonitorChannel() {
@@ -222,8 +268,8 @@ class OwnerMonitorService : Service() {
     }
 
     override fun onDestroy() {
-        firestoreListener?.remove()
-        firestoreListener = null
+        pollFuture?.cancel(true)
+        scheduler.shutdownNow()
         super.onDestroy()
     }
 }
