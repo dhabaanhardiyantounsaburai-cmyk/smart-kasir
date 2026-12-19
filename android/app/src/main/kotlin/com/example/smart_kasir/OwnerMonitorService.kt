@@ -14,7 +14,7 @@ import androidx.core.app.NotificationCompat
 class OwnerMonitorService : Service() {
 
     companion object {
-        const val MONITOR_CHANNEL_ID = "smart_kasir_monitor_bg"
+        const val MONITOR_CHANNEL_ID = "smart_kasir_monitor_bg_v2"
         const val MONITOR_NOTIF_ID = 9001
         const val EXTRA_STORE_NAME = "store_name"
     }
@@ -37,12 +37,12 @@ class OwnerMonitorService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("$storeName • Pantau Toko Aktif")
-            .setContentText("Notifikasi transaksi, barang & auto-verifikasi QRIS aktif di latar belakang.")
+            .setContentTitle("$storeName • Layanan Pantau Aktif")
+            .setContentText("Berjalan senyap di latar belakang")
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(pendingIntent)
             .build()
 
@@ -53,16 +53,19 @@ class OwnerMonitorService : Service() {
     private fun ensureMonitorChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val existing = nm.getNotificationChannel(MONITOR_CHANNEL_ID)
-            if (existing == null) {
+            // Hapus channel lama yang sempat tampil mencolok di lock screen
+            try {
+                nm.deleteNotificationChannel("smart_kasir_monitor_bg")
+            } catch (_: Exception) {}
+            if (nm.getNotificationChannel(MONITOR_CHANNEL_ID) == null) {
                 val ch = NotificationChannel(
                     MONITOR_CHANNEL_ID,
-                    "Pantau Toko & QRIS (Latar Belakang)",
-                    NotificationManager.IMPORTANCE_LOW
+                    "Layanan Latar Belakang (Senyap)",
+                    NotificationManager.IMPORTANCE_MIN
                 ).apply {
-                    description = "Menjaga notifikasi Owner dan auto-verifikasi QRIS tetap aktif saat layar HP terkunci."
+                    description = "Layanan senyap agar notifikasi transaksi & QRIS tetap aktif saat layar terkunci."
                     setShowBadge(false)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
                 }
                 nm.createNotificationChannel(ch)
             }

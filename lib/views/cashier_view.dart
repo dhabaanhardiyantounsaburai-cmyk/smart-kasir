@@ -1248,11 +1248,13 @@ class _CashierViewState extends State<CashierView> {
     speakPaymentReceived(paidTotal);
 
     // Kirim notifikasi real-time ke HP Owner (tampil di Lock Screen)
+    final previewNames = currentCartSnapshot.take(2).map((e) => e.name).join(', ');
+    final moreCount = currentCartSnapshot.length > 2 ? ' +${currentCartSnapshot.length - 2} lainnya' : '';
     OwnerNotificationService.logStoreActivity(
       ownerId: widget.ownerId,
       type: 'sale',
-      title: '💰 Transaksi $paymentMethod • ${formatRupiah(paidTotal)}',
-      body: '${currentCartSnapshot.length} item oleh ${widget.cashierName} • ${widget.storeName}',
+      title: '💰 Transaksi ${formatRupiah(paidTotal)} ($paymentMethod)',
+      body: '${widget.cashierName} menyelesaikan transaksi ${formatRupiah(paidTotal)} via $paymentMethod (${currentCartSnapshot.length} item: $previewNames$moreCount)',
       actorName: widget.cashierName,
     );
 

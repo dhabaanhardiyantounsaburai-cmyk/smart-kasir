@@ -1617,7 +1617,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                 logoUrl: logoUrl,
               ),
               CashbookView(key: ValueKey('cash_$_activeStoreId'), ownerId: _activeStoreId),
-              ProductManagementView(key: ValueKey('prod_$_activeStoreId'), ownerId: _activeStoreId),
+              ProductManagementView(key: ValueKey('prod_$_activeStoreId'), ownerId: _activeStoreId, actorName: 'Owner'),
               StaffManagementView(key: ValueKey('staff_$_activeStoreId'), ownerId: _activeStoreId),
               StoreProfileView(key: ValueKey('prof_$_activeStoreId'), ownerId: _activeStoreId),
             ];
@@ -2173,7 +2173,7 @@ class AdminSingleMenuScreen extends StatelessWidget {
             ),
             body: Column(
               children: [
-                Expanded(child: ProductManagementView(ownerId: ownerId)),
+                Expanded(child: ProductManagementView(ownerId: ownerId, actorName: 'Admin $staffName')),
                 const AppBrandFooterBar(),
               ],
             ),

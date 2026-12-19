@@ -11,8 +11,9 @@ class OwnerNotificationService {
 
   static StreamSubscription<QuerySnapshot>? _activitySub;
   static String? _listeningOwnerId;
-  static DateTime _listenStartedAt = DateTime.now();
+  static bool _initialSnapshotLoaded = false;
   static final Set<String> _notifiedDocIds = {};
+  static int _notifSeq = 1000;
 
   static Future<bool> isEnabled() async {
     final prefs = await SharedPreferences.getInstance();
@@ -44,10 +45,12 @@ class OwnerNotificationService {
   }) async {
     if (kIsWeb) return;
     try {
+      _notifSeq++;
+      if (_notifSeq == 9001) _notifSeq++; // Hindari tabrakan dengan ID foreground service
       await _channel.invokeMethod('showNotification', {
         'title': title,
         'body': body,
-        'id': id ?? (DateTime.now().millisecondsSinceEpoch % 100000),
+        'id': id ?? _notifSeq,
       });
     } catch (_) {}
   }
@@ -55,7 +58,7 @@ class OwnerNotificationService {
   /// Catat aktivitas toko ke Firestore agar HP Owner langsung menerima notifikasi lock-screen real-time
   static Future<void> logStoreActivity({
     required String ownerId,
-    required String type, // sale, product_add, product_edit, product_stock, expense, qris_paid
+    required String type, // sale, product_add, product_edit, product_stock, product_price, qris_paid
     required String title,
     required String body,
     String actorName = '',
@@ -91,7 +94,7 @@ class OwnerNotificationService {
     if (_listeningOwnerId == ownerId && _activitySub != null) return;
     await _activitySub?.cancel();
     _listeningOwnerId = ownerId;
-    _listenStartedAt = DateTime.now().subtract(const Duration(seconds: 3));
+    _initialSnapshotLoaded = false;
     _notifiedDocIds.clear();
 
     await requestPermission();
@@ -104,9 +107,18 @@ class OwnerNotificationService {
         .doc(ownerId)
         .collection('activity_logs')
         .orderBy('clientTimeMs', descending: true)
-        .limit(10)
+        .limit(15)
         .snapshots()
         .listen((snap) {
+      // Snapshot pertama hanya menandai log lama agar tidak spam saat baru buka aplikasi
+      if (!_initialSnapshotLoaded) {
+        for (final d in snap.docs) {
+          _notifiedDocIds.add(d.id);
+        }
+        _initialSnapshotLoaded = true;
+        return;
+      }
+
       for (final change in snap.docChanges) {
         if (change.type != DocumentChangeType.added) continue;
         final doc = change.doc;
@@ -114,24 +126,13 @@ class OwnerNotificationService {
 
         final d = doc.data();
         if (d == null) continue;
-        final ms = (d['clientTimeMs'] as num?)?.toInt() ?? 0;
-        final eventTime = ms > 0
-            ? DateTime.fromMillisecondsSinceEpoch(ms)
-            : (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
-
-        // Abaikan log lama sebelum aplikasi mulai memantau
-        if (eventTime.isBefore(_listenStartedAt)) {
-          _notifiedDocIds.add(doc.id);
-          continue;
-        }
-
         _notifiedDocIds.add(doc.id);
+
         final title = (d['title'] ?? 'Aktivitas Toko').toString();
         final body = (d['body'] ?? '').toString();
         showLocalLockScreenNotification(
           title: title,
           body: body,
-          id: doc.id.hashCode.abs() % 100000,
         );
       }
     }, onError: (_) {});
@@ -141,6 +142,7 @@ class OwnerNotificationService {
     await _activitySub?.cancel();
     _activitySub = null;
     _listeningOwnerId = null;
+    _initialSnapshotLoaded = false;
     if (!kIsWeb) {
       try {
         await _channel.invokeMethod('stopBackgroundMonitor');

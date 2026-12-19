@@ -544,18 +544,44 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private val activeAlertIds = mutableSetOf<Int>()
+
+    private fun cancelAllOwnerAlerts() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            for (id in activeAlertIds.toList()) {
+                if (id != OwnerMonitorService.MONITOR_NOTIF_ID) {
+                    nm.cancel(id)
+                }
+            }
+            activeAlertIds.clear()
+        } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        cancelAllOwnerAlerts()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        cancelAllOwnerAlerts()
+    }
+
     private fun showOwnerAlertNotification(title: String, body: String, notifId: Int) {
         try {
             ensureOwnerAlertChannel()
+            val safeId = if (notifId == OwnerMonitorService.MONITOR_NOTIF_ID) notifId + 1 else notifId
             val launchIntent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("dismiss_alert_id", safeId)
             }
             val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             } else {
                 PendingIntent.FLAG_UPDATE_CURRENT
             }
-            val pendingIntent = PendingIntent.getActivity(this, notifId, launchIntent, pendingFlags)
+            val pendingIntent = PendingIntent.getActivity(this, safeId, launchIntent, pendingFlags)
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
             val builder = NotificationCompat.Builder(this, ownerAlertChannelId)
@@ -572,7 +598,8 @@ class MainActivity : FlutterActivity() {
                 .setContentIntent(pendingIntent)
 
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(notifId, builder.build())
+            nm.notify(safeId, builder.build())
+            activeAlertIds.add(safeId)
         } catch (_: Exception) {}
     }
 

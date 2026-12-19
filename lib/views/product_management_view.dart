@@ -6,7 +6,8 @@ import '../owner_notif_service.dart';
 
 class ProductManagementView extends StatefulWidget {
   final String ownerId;
-  const ProductManagementView({Key? key, required this.ownerId}) : super(key: key);
+  final String actorName;
+  const ProductManagementView({Key? key, required this.ownerId, this.actorName = 'Owner'}) : super(key: key);
 
   @override
   State<ProductManagementView> createState() => _ProductManagementViewState();
@@ -1140,8 +1141,11 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                   OwnerNotificationService.logStoreActivity(
                     ownerId: widget.ownerId,
                     type: doc == null ? 'product_add' : 'product_edit',
-                    title: doc == null ? '📦 Barang Baru Ditambahkan' : '✏️ Perubahan Data Barang',
-                    body: '$name • Harga ${formatRupiah((payload['price'] ?? 0) as num)} • Stok ${formatQty((payload['stock'] ?? 0) as num)}',
+                    title: doc == null ? '📦 Barang Baru • $name' : '✏️ Perubahan Produk • $name',
+                    body: doc == null
+                        ? '${widget.actorName} menambahkan produk $name • Harga ${formatRupiah((payload['price'] ?? 0) as num)} • Stok ${formatQty((payload['stock'] ?? 0) as num)}'
+                        : '${widget.actorName} mengubah data $name • Harga ${formatRupiah((payload['price'] ?? 0) as num)} • Stok ${formatQty((payload['stock'] ?? 0) as num)}',
+                    actorName: widget.actorName,
                   );
                   if (c.mounted) Navigator.pop(c);
                 },
@@ -1462,8 +1466,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                         OwnerNotificationService.logStoreActivity(
                           ownerId: widget.ownerId,
                           type: priceChanged ? 'product_price_stock' : 'product_stock',
-                          title: priceChanged ? '📥 Tambah Stok & Ubah Harga' : '📥 Penambahan Stok Barang',
-                          body: '$name • Stok baru: ${formatQty((updateData['stock'] ?? 0) as num)}${priceChanged ? ' • Harga baru: ${formatRupiah(newSell)}' : ''}',
+                          title: priceChanged ? '📥 Tambah Stok & Harga • $name' : '📥 Tambah Stok • $name',
+                          body: '${widget.actorName} menambahkan stok $name +${formatQty(addedBase)} $unit (Total: ${formatQty(newTotalStock)} $unit)${priceChanged ? ' • Harga baru: ${formatRupiah(newSell)}' : ''}',
+                          actorName: widget.actorName,
                         );
                         if (c.mounted) Navigator.pop(c);
                         if (mounted) {
@@ -1661,8 +1666,9 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                   OwnerNotificationService.logStoreActivity(
                     ownerId: widget.ownerId,
                     type: 'product_price',
-                    title: '🏷️ Perubahan Harga Barang',
-                    body: '$name • Harga jual baru: ${formatRupiah(sell)} (Modal: ${formatRupiah(cost)})',
+                    title: '🏷️ Perubahan Harga • $name',
+                    body: '${widget.actorName} mengubah harga $name menjadi ${formatRupiah(sell)}/$unit (Modal: ${formatRupiah(cost)})',
+                    actorName: widget.actorName,
                   );
                   if (c.mounted) Navigator.pop(c);
                   if (mounted) {
