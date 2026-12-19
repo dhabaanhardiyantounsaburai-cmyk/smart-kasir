@@ -24,6 +24,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.onesignal.OneSignal
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -496,25 +497,30 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "startBackgroundMonitor" -> {
-                    val storeName = call.argument<String>("storeName") ?: "SMART KASIR"
                     val ownerId = call.argument<String>("ownerId") ?: ""
                     try {
-                        val svcIntent = Intent(this, OwnerMonitorService::class.java).apply {
-                            putExtra(OwnerMonitorService.EXTRA_STORE_NAME, storeName)
-                            putExtra(OwnerMonitorService.EXTRA_OWNER_ID, ownerId)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(svcIntent)
-                        } else {
-                            startService(svcIntent)
+                        // Hentikan layanan polling lama agar tidak ada notif ganda & hemat baterai
+                        getSharedPreferences(OwnerMonitorService.PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit().clear().apply()
+                        stopService(Intent(this, OwnerMonitorService::class.java))
+                    } catch (_: Exception) {}
+
+                    try {
+                        if (ownerId.isNotBlank()) {
+                            OneSignal.login(ownerId)
+                            OneSignal.User.pushSubscription.optIn()
                         }
                         result.success(true)
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         result.success(false)
                     }
                 }
 
                 "stopBackgroundMonitor" -> {
+                    try {
+                        OneSignal.logout()
+                        OneSignal.User.pushSubscription.optOut()
+                    } catch (_: Exception) {}
                     try {
                         getSharedPreferences(OwnerMonitorService.PREFS_NAME, Context.MODE_PRIVATE)
                             .edit().clear().apply()

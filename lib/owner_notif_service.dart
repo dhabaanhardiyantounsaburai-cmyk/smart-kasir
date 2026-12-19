@@ -1,15 +1,37 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Layanan Notifikasi Real-Time HP Owner (Tampil di Lock Screen & Status Bar Android)
-/// Listener Firestore berjalan langsung di Native Android Foreground Service (OwnerMonitorService)
-/// sehingga tetap bunyi & tampil di Lock Screen meskipun HP dikunci atau aplikasi dibersihkan dari RAM!
+/// Layanan Push Notification Resmi HP Owner (OneSignal -> Google Play Services FCM)
+/// Tembus Lock Screen, Hemat Baterai, dan Clear RAM di semua merk HP (Infinix, Xiaomi, OPPO, Vivo, Samsung)!
 class OwnerNotificationService {
   static const MethodChannel _channel = MethodChannel('com.ryustudio.smartkasir/owner_notif');
-  static String? _listeningOwnerId;
+  static const String _oneSignalAppId = 'a1ede7ac-e7e1-48e6-a4e8-87c67ec43b91';
+  static String? _cachedRestApiKey;
+
+  static Future<String> _getRestApiKey() async {
+    if (_cachedRestApiKey != null && _cachedRestApiKey!.isNotEmpty) {
+      return _cachedRestApiKey!;
+    }
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('push_config')
+          .get()
+          .timeout(const Duration(seconds: 4));
+      final key = (doc.data()?['oneSignalRestKey'] ?? '').toString().trim();
+      if (key.isNotEmpty) {
+        _cachedRestApiKey = key;
+        return key;
+      }
+    } catch (_) {}
+    return '';
+  }
+
   static int _notifSeq = 3000;
 
   static Future<bool> isEnabled() async {
@@ -76,7 +98,40 @@ class OwnerNotificationService {
     } catch (_) {}
   }
 
-  /// Catat aktivitas toko ke Firestore agar HP Owner langsung menerima notifikasi lock-screen real-time
+  /// Kirim Push Notification resmi lewat OneSignal -> Google Play Services FCM langsung ke HP Owner
+  static Future<void> _sendOneSignalPush({
+    required String ownerId,
+    required String title,
+    required String body,
+  }) async {
+    if (ownerId.isEmpty) return;
+    try {
+      final apiKey = await _getRestApiKey();
+      if (apiKey.isEmpty) return;
+      await http
+          .post(
+            Uri.parse('https://api.onesignal.com/notifications'),
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Authorization': 'Key $apiKey',
+            },
+            body: jsonEncode({
+              'app_id': _oneSignalAppId,
+              'target_channel': 'push',
+              'include_aliases': {
+                'external_id': [ownerId],
+              },
+              'headings': {'en': title},
+              'contents': {'en': body},
+              'priority': 10,
+              'ttl': 3600,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  }
+
+  /// Catat aktivitas toko ke Firestore & langsung kirim Push Notification FCM ke HP Owner
   static Future<void> logStoreActivity({
     required String ownerId,
     required String type,
@@ -84,6 +139,10 @@ class OwnerNotificationService {
     required String body,
     String actorName = '',
   }) async {
+    // 1. Kirim Push Notification Resmi (tembus Lock Screen & Clear RAM di Infinix, Xiaomi, OPPO, Samsung!)
+    unawaited(_sendOneSignalPush(ownerId: ownerId, title: title, body: body));
+
+    // 2. Simpan juga ke Firestore sebagai arsip log aktivitas toko
     try {
       await FirebaseFirestore.instance
           .collection('stores')
@@ -100,7 +159,7 @@ class OwnerNotificationService {
     } catch (_) {}
   }
 
-  /// Jalankan Native Android Foreground Monitor Service untuk HP Owner
+  /// Daftarkan HP Owner ke OneSignal Push (External ID = ownerId)
   static Future<void> startListeningForOwner({
     required String ownerId,
     String storeName = 'SMART KASIR',
@@ -112,7 +171,6 @@ class OwnerNotificationService {
       return;
     }
 
-    _listeningOwnerId = ownerId;
     await requestPermission();
     try {
       await _channel.invokeMethod('startBackgroundMonitor', {
@@ -122,8 +180,8 @@ class OwnerNotificationService {
     } catch (_) {}
   }
 
+  /// Lepas pendaftaran OneSignal saat Owner logout atau mematikan notifikasi
   static Future<void> stopListening() async {
-    _listeningOwnerId = null;
     if (!kIsWeb) {
       try {
         await _channel.invokeMethod('stopBackgroundMonitor');

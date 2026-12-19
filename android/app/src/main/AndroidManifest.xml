@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="Smart Kasir"
-        android:name="${applicationName}"
+        android:name="com.example.smart_kasir.SmartKasirApplication"
         android:icon="@mipmap/ic_launcher">
         <provider
             android:name="androidx.core.content.FileProvider"
