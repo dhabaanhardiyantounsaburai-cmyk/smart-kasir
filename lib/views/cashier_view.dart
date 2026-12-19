@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../utils.dart';
@@ -83,6 +84,56 @@ class _CashierViewState extends State<CashierView> {
   final List<_HeldOrder> _heldOrders = [];
   final _searchCtrl = TextEditingController();
   String _searchFilter = '';
+
+  // Global Auto-Scan Listener untuk Barcode Scanner Bluetooth (HID) / USB / 2.4GHz
+  final StringBuffer _scanBuffer = StringBuffer();
+  DateTime _lastScanKeyTime = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    // Jangan ganggu jika sedang ada popup dialog terbuka (Bayar / Edit Qty / Printer)
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    // Jika user sedang fokus mengetik di TextField (misal kotak pencarian), biarkan TextField yang menangani
+    final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+    if (focusedWidget is EditableText) return false;
+
+    final now = DateTime.now();
+    if (now.difference(_lastScanKeyTime).inMilliseconds > 300) {
+      _scanBuffer.clear();
+    }
+    _lastScanKeyTime = now;
+
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final code = _scanBuffer.toString().trim();
+      _scanBuffer.clear();
+      if (code.length >= 4) {
+        SystemSound.play(SystemSoundType.click);
+        _handleBarcodeScanned(code);
+        return true;
+      }
+      return false;
+    }
+
+    final ch = event.character;
+    if (ch != null && ch.length == 1 && RegExp(r'[a-zA-Z0-9\-_.]').hasMatch(ch)) {
+      _scanBuffer.write(ch);
+    }
+    return false;
+  }
 
   double _usedStockForProduct(String productId, {String? repackVariantName}) {
     if (repackVariantName != null) {
