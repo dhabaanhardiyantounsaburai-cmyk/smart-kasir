@@ -490,16 +490,18 @@ class MainActivity : FlutterActivity() {
                 "showNotification" -> {
                     val title = call.argument<String>("title") ?: "SMART KASIR"
                     val body = call.argument<String>("body") ?: ""
-                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis() % 100000).toInt()
-                    showOwnerAlertNotification(title, body, id)
+                    val id = call.argument<Int>("id")
+                    OwnerMonitorService.showLockScreenAlert(applicationContext, title, body, id)
                     result.success(true)
                 }
 
                 "startBackgroundMonitor" -> {
                     val storeName = call.argument<String>("storeName") ?: "SMART KASIR"
+                    val ownerId = call.argument<String>("ownerId") ?: ""
                     try {
                         val svcIntent = Intent(this, OwnerMonitorService::class.java).apply {
                             putExtra(OwnerMonitorService.EXTRA_STORE_NAME, storeName)
+                            putExtra(OwnerMonitorService.EXTRA_OWNER_ID, ownerId)
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             startForegroundService(svcIntent)
@@ -514,9 +516,22 @@ class MainActivity : FlutterActivity() {
 
                 "stopBackgroundMonitor" -> {
                     try {
+                        getSharedPreferences(OwnerMonitorService.PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit().clear().apply()
                         stopService(Intent(this, OwnerMonitorService::class.java))
                     } catch (_: Exception) {}
                     result.success(true)
+                }
+
+                "openBatterySettings" -> {
+                    try {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
                 }
 
                 else -> result.notImplemented()
@@ -524,83 +539,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun ensureOwnerAlertChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.getNotificationChannel(ownerAlertChannelId) == null) {
-                val ch = NotificationChannel(
-                    ownerAlertChannelId,
-                    "Notifikasi Aktivitas Toko (Owner)",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Notifikasi real-time transaksi kasir, input barang, perubahan harga, dan QRIS masuk."
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 220, 120, 220)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                    setShowBadge(true)
-                }
-                nm.createNotificationChannel(ch)
-            }
-        }
-    }
-
-    private val activeAlertIds = mutableSetOf<Int>()
-
-    private fun cancelAllOwnerAlerts() {
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            for (id in activeAlertIds.toList()) {
-                if (id != OwnerMonitorService.MONITOR_NOTIF_ID) {
-                    nm.cancel(id)
-                }
-            }
-            activeAlertIds.clear()
-        } catch (_: Exception) {}
-    }
-
     override fun onResume() {
         super.onResume()
-        cancelAllOwnerAlerts()
+        OwnerMonitorService.cancelAllOwnerAlerts(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        cancelAllOwnerAlerts()
-    }
-
-    private fun showOwnerAlertNotification(title: String, body: String, notifId: Int) {
-        try {
-            ensureOwnerAlertChannel()
-            val safeId = if (notifId == OwnerMonitorService.MONITOR_NOTIF_ID) notifId + 1 else notifId
-            val launchIntent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("dismiss_alert_id", safeId)
-            }
-            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val pendingIntent = PendingIntent.getActivity(this, safeId, launchIntent, pendingFlags)
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-            val builder = NotificationCompat.Builder(this, ownerAlertChannelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setSound(soundUri)
-                .setVibrate(longArrayOf(0, 220, 120, 220))
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(safeId, builder.build())
-            activeAlertIds.add(safeId)
-        } catch (_: Exception) {}
+        OwnerMonitorService.cancelAllOwnerAlerts(applicationContext)
     }
 
     private fun installApkFile(file: File) {

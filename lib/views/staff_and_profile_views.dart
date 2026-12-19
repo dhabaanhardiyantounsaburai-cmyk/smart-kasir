@@ -957,19 +957,27 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                               if (mounted) setState(() => _ownerNotifEnabled = v);
                             },
                           ),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: OutlinedButton.icon(
-                              icon: const Icon(Icons.notifications_active_outlined, size: 18),
-                              label: const Text('Tes Notifikasi Lock Screen'),
-                              onPressed: () async {
-                                await OwnerNotificationService.requestPermission();
-                                await OwnerNotificationService.showLocalLockScreenNotification(
-                                  title: '💰 Tes Notifikasi Owner • Rp 25.000',
-                                  body: 'Transaksi & perubahan barang toko langsung muncul di Lock Screen HP Anda!',
-                                );
-                              },
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                                label: const Text('Tes Notifikasi Lock Screen'),
+                                onPressed: () async {
+                                  await OwnerNotificationService.requestPermission();
+                                  await OwnerNotificationService.showLocalLockScreenNotification(
+                                    title: '💰 Tes Notifikasi Owner • Rp 25.000',
+                                    body: 'Transaksi & perubahan barang toko langsung muncul di Lock Screen HP Anda!',
+                                  );
+                                },
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.battery_saver_rounded, size: 18),
+                                label: const Text('Bebaskan Hemat Baterai'),
+                                onPressed: () => OwnerNotificationService.openBatterySettings(),
+                              ),
+                            ],
                           ),
                           const Divider(height: 22),
                           SwitchListTile(

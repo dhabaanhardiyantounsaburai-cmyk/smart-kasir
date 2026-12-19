@@ -175,12 +175,29 @@ class _SessionGateState extends State<SessionGate> {
   }
 
   Future<void> _checkActiveSession() async {
-    final currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser != null) {
+    final prefs = await SharedPreferences.getInstance();
+
+    User? currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      try {
+        currentUser = await FirebaseAuth.instance
+            .authStateChanges()
+            .first
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+
+    final savedOwnerUid = prefs.getString('owner_uid');
+    final activeOwnerUid = currentUser?.uid ?? savedOwnerUid;
+
+    if (activeOwnerUid != null && activeOwnerUid.isNotEmpty) {
+      if (savedOwnerUid != activeOwnerUid) {
+        await prefs.setString('owner_uid', activeOwnerUid);
+      }
       if (mounted) {
         setState(() {
           _targetScreen = OwnerDashboardShell(
-            ownerId: currentUser.uid,
+            ownerId: activeOwnerUid,
             toggleTheme: widget.toggleTheme,
             isDarkMode: widget.isDarkMode,
           );
@@ -190,7 +207,6 @@ class _SessionGateState extends State<SessionGate> {
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
     final staffRole = prefs.getString('staff_role');
     final ownerId = prefs.getString('staff_owner_id');
     final storeName = prefs.getString('staff_store_name');
@@ -561,6 +577,9 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen> {
             await storeRef.update({'ownerUid': user.uid});
           }
         }
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('owner_uid', user.uid);
 
         if (mounted) {
           Navigator.pushAndRemoveUntil(
@@ -1237,7 +1256,6 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   void dispose() {
     _txSub?.cancel();
     QrisOwnerBridge.stop();
-    OwnerNotificationService.stopListening();
     super.dispose();
   }
 
@@ -1261,8 +1279,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
           if (d == null) continue;
           final total = (d['total'] ?? 0).toDouble();
           final cashier = (d['cashierName'] ?? 'Kasir').toString();
-          final ts = d['createdAt'] as Timestamp?;
-          final dt = ts?.toDate() ?? DateTime.now();
+          final payMethod = (d['paymentMethod'] ?? 'Tunai').toString();
           final rawItems = (d['items'] as List<dynamic>? ?? [])
               .map((e) => Map<String, dynamic>.from(e as Map))
               .toList();
@@ -1273,7 +1290,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
               SnackBar(
                 behavior: SnackBarBehavior.floating,
                 backgroundColor: const Color(0xFF0F172A),
-                duration: const Duration(seconds: 6),
+                duration: const Duration(seconds: 5),
                 content: Row(
                   children: [
                     const Icon(Icons.notifications_active_rounded, color: Color(0xFF10B981), size: 22),
@@ -1284,7 +1301,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Transaksi Baru • ${formatRupiah(total)}',
+                            'Transaksi Baru • ${formatRupiah(total)} ($payMethod)',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
                           ),
                           Text(
@@ -1295,27 +1312,6 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                       ),
                     ),
                   ],
-                ),
-                action: SnackBarAction(
-                  label: 'LIHAT STRUK',
-                  textColor: const Color(0xFF34D399),
-                  onPressed: () {
-                    showReceiptDialog(
-                      context: context,
-                      storeName: (_latestStoreData['storeName'] ?? 'Toko Saya').toString(),
-                      storeAddress: (_latestStoreData['address'] ?? '').toString(),
-                      storePhone: (_latestStoreData['phone'] ?? '').toString(),
-                      logoBase64: (_latestStoreData['logoBase64'] ?? '').toString(),
-                      logoUrl: (_latestStoreData['logoUrl'] ?? '').toString(),
-                      cashierName: cashier,
-                      timestamp: dt,
-                      items: rawItems,
-                      total: total,
-                      cashReceived: (d['cashReceived'] as num?)?.toDouble(),
-                      changeAmount: (d['changeAmount'] as num?)?.toDouble(),
-                      transactionId: doc.id,
-                    );
-                  },
                 ),
               ),
             );
@@ -1401,7 +1397,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                       },
                     ),
 
-                    const Text('Transaksi Terbaru (Ketuk untuk Lihat Struk)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                    const Text('Transaksi Terbaru', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
                     const SizedBox(height: 8),
                     StreamBuilder<QuerySnapshot>(
                       stream: storeRef.collection('transactions').orderBy('createdAt', descending: true).limit(15).snapshots(),
@@ -1419,6 +1415,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                             final d = doc.data() as Map<String, dynamic>;
                             final total = (d['total'] ?? 0).toDouble();
                             final cashier = (d['cashierName'] ?? 'Owner').toString();
+                            final payMethod = (d['paymentMethod'] ?? 'Tunai').toString();
                             final ts = d['createdAt'] as Timestamp?;
                             final dt = ts?.toDate() ?? DateTime.now();
                             final rawItems = (d['items'] as List<dynamic>? ?? [])
@@ -1431,9 +1428,9 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                                 backgroundColor: const Color(0xFF10B981).withOpacity(0.14),
                                 child: const Icon(Icons.receipt_long_rounded, color: Color(0xFF10B981), size: 20),
                               ),
-                              title: Text('Transaksi ${formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              title: Text('Transaksi ${formatRupiah(total)} ($payMethod)', style: const TextStyle(fontWeight: FontWeight.bold)),
                               subtitle: Text('Kasir: $cashier • ${rawItems.length} item • ${formatTanggalPendek(dt)} ${formatJam(dt)}'),
-                              trailing: const Text('Struk →', style: TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12)),
+                              trailing: const Text('Detail →', style: TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12)),
                               onTap: () {
                                 Navigator.pop(ctx);
                                 showReceiptDialog(
@@ -1450,6 +1447,8 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                                   cashReceived: (d['cashReceived'] as num?)?.toDouble(),
                                   changeAmount: (d['changeAmount'] as num?)?.toDouble(),
                                   transactionId: doc.id,
+                                  paymentMethod: payMethod,
+                                  showPrintButton: false,
                                 );
                               },
                             );
@@ -1534,6 +1533,9 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                     IconButton(
                       icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
                       onPressed: () async {
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.remove('owner_uid');
+                        await OwnerNotificationService.stopListening();
                         await FirebaseAuth.instance.signOut();
                         if (mounted) {
                           Navigator.pushAndRemoveUntil(
@@ -1761,6 +1763,9 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                     icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
                     tooltip: 'Logout',
                     onPressed: () async {
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.remove('owner_uid');
+                      await OwnerNotificationService.stopListening();
                       await FirebaseAuth.instance.signOut();
                       if (!kIsWeb) {
                         try {

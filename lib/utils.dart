@@ -255,6 +255,7 @@ void showReceiptDialog({
   double? changeAmount,
   String? transactionId,
   String paymentMethod = 'Tunai',
+  bool showPrintButton = true,
   VoidCallback? onClose,
 }) {
   bool isPrinting = false;
@@ -428,33 +429,35 @@ void showReceiptDialog({
                           style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
                         ),
                         const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 44,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF10B981),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        if (showPrintButton) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            height: 44,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF10B981),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              icon: isPrinting
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.print_rounded, size: 18),
+                              label: Text(
+                                isPrinting
+                                    ? 'Mencetak...'
+                                    : (ThermalPrinterService.isConnected ? 'Cetak ke Printer Thermal' : 'Cetak Struk'),
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: isPrinting ? null : handlePrint,
                             ),
-                            icon: isPrinting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.print_rounded, size: 18),
-                            label: Text(
-                              isPrinting
-                                  ? 'Mencetak...'
-                                  : (ThermalPrinterService.isConnected ? 'Cetak ke Printer Thermal' : 'Cetak Struk'),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            onPressed: isPrinting ? null : handlePrint,
                           ),
-                        ),
-                        const SizedBox(height: 8),
+                          const SizedBox(height: 8),
+                        ],
                         SizedBox(
                           width: double.infinity,
                           height: 44,
