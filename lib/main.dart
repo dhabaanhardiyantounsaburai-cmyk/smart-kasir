@@ -2495,6 +2495,34 @@ class AppBrandFooterBar extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => checkForAppUpdate(context, showUpToDateMessage: true),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF4F46E5).withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.35)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.system_update_rounded, size: 12, color: Color(0xFF4F46E5)),
+                  SizedBox(width: 4),
+                  Text(
+                    'Cek Update',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF4F46E5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

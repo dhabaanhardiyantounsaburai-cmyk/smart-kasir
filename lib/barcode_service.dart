@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const String kAppVersion = '2.2.0';
+const String kAppVersion = '2.2.1';
 
 /// Buka layar scanner kamera (Android & Web) dan kembalikan kode barcode yang terbaca
 Future<String?> showCameraBarcodeScanner(BuildContext context) async {
@@ -250,7 +250,16 @@ Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage =
       return;
     }
 
-    final doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
+    DocumentSnapshot<Map<String, dynamic>> doc;
+    try {
+      doc = await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('android_release')
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
+    }
     if (!doc.exists) {
       if (showUpToDateMessage && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -262,8 +271,8 @@ Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage =
 
     final data = doc.data()!;
     final latestVersion = (data['latestVersion'] ?? kAppVersion).toString().trim();
-    final downloadUrl = (data['downloadUrl'] ?? '').toString().trim();
-    final notes = (data['notes'] ?? 'Perbaikan performa dan fitur baru.').toString().trim();
+    final downloadUrl = (data['downloadUrl'] ?? data['apkUrl'] ?? '').toString().trim();
+    final notes = (data['notes'] ?? data['releaseNotes'] ?? 'Perbaikan performa dan fitur baru.').toString().trim();
 
     if (latestVersion != kAppVersion && downloadUrl.isNotEmpty && context.mounted) {
       showDialog(
