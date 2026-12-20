@@ -401,6 +401,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   bool _qrisBridgeEnabled = false;
   bool _notifAccessGranted = false;
   bool _ownerNotifEnabled = true;
+  String _lastQrisLog = '';
   int _paperWidthMm = 58;
   bool _autoPrintEnabled = true;
   bool _isPrinterBusy = false;
@@ -428,6 +429,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
     _qrisBridgeEnabled = await QrisOwnerBridge.isEnabled();
     _notifAccessGranted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
     _ownerNotifEnabled = await OwnerNotificationService.isEnabled();
+    _lastQrisLog = await QrisOwnerBridge.getLastQrisLog();
     _paperWidthMm = await ThermalPrinterService.getPaperWidthMm();
     _autoPrintEnabled = await ThermalPrinterService.isAutoPrintEnabled();
     if (mounted) setState(() => _isLoading = false);
@@ -1027,7 +1029,36 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                                   if (mounted) setState(() => _notifAccessGranted = granted);
                                 },
                               ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.refresh_rounded, size: 16),
+                                label: const Text('Cek Log QRIS'),
+                                onPressed: () async {
+                                  final log = await QrisOwnerBridge.getLastQrisLog();
+                                  final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                                  if (mounted) {
+                                    setState(() {
+                                      _lastQrisLog = log;
+                                      _notifAccessGranted = granted;
+                                    });
+                                  }
+                                },
+                              ),
                             ],
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.05),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              _lastQrisLog.isNotEmpty
+                                  ? 'Log Terakhir: $_lastQrisLog'
+                                  : 'Log Terakhir: Belum ada notifikasi uang masuk yang terbaca. Pastikan notifikasi GoPay Merchant/DANA aktif di HP ini.',
+                              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700, height: 1.35),
+                            ),
                           ),
                         ],
                       ],

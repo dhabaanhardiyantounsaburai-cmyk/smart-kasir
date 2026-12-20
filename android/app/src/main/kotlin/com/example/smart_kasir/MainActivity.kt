@@ -187,6 +187,11 @@ class MainActivity : FlutterActivity() {
                         .apply()
                     result.success(true)
                 }
+                "getLastQrisLog" -> {
+                    val log = getSharedPreferences(QrisNotificationListener.PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(QrisNotificationListener.KEY_LAST_LOG, "") ?: ""
+                    result.success(log)
+                }
                 else -> result.notImplemented()
             }
         }

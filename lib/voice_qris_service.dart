@@ -253,6 +253,16 @@ class QrisOwnerBridge {
     } catch (_) {}
   }
 
+  static Future<String> getLastQrisLog() async {
+    if (kIsWeb) return '';
+    try {
+      final log = await _channel.invokeMethod<String>('getLastQrisLog');
+      return log ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Mulai mendengarkan notifikasi QRIS masuk di HP Owner Android
   static void startForOwner(String ownerId) {
     _activeOwnerId = ownerId;
