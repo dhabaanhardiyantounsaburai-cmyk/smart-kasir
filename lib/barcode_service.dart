@@ -6,8 +6,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'app_flavor.dart';
 
-const String kAppVersion = '2.5.0';
+const String kAppVersion = '2.6.0';
 
 /// Notifier progres unduhan update di latar belakang (tampil di footer tanpa mengganggu kasir)
 final ValueNotifier<String?> appUpdateBannerNotifier = ValueNotifier<String?>(null);
@@ -260,11 +261,22 @@ Future<void> checkForAppUpdate(BuildContext context, {bool showUpToDateMessage =
     try {
       doc = await FirebaseFirestore.instance
           .collection('app_config')
-          .doc('android_release')
+          .doc(androidReleaseDocId)
           .get(const GetOptions(source: Source.server))
           .timeout(const Duration(seconds: 6));
     } catch (_) {
-      doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
+      doc = await FirebaseFirestore.instance.collection('app_config').doc(androidReleaseDocId).get();
+    }
+    if (!doc.exists && androidReleaseDocId != 'android_release') {
+      try {
+        doc = await FirebaseFirestore.instance
+            .collection('app_config')
+            .doc('android_release')
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        doc = await FirebaseFirestore.instance.collection('app_config').doc('android_release').get();
+      }
     }
     if (!doc.exists) {
       if (showUpToDateMessage && context.mounted) {

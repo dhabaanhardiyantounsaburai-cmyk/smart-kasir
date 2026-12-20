@@ -21,6 +21,9 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = System.getenv("SMART_KASIR_APP_LABEL")
+            ?: project.findProperty("APP_LABEL")?.toString()
+            ?: "Smart Kasir"
     }
 
     signingConfigs {

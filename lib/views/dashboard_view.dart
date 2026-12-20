@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
+import '../app_flavor.dart';
 
 class OwnerDashboardHomeView extends StatefulWidget {
   final String ownerId;
@@ -256,12 +257,13 @@ class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
                             spacing: 10,
                             runSpacing: 10,
                             children: [
-                              _QuickActionButton(
-                                icon: Icons.point_of_sale_rounded,
-                                label: 'Buka Kasir',
-                                color: const Color(0xFF10B981),
-                                onTap: () => onNavigate(1),
-                              ),
+                              if (!isOwnerMobileApp)
+                                _QuickActionButton(
+                                  icon: Icons.point_of_sale_rounded,
+                                  label: 'Buka Kasir',
+                                  color: const Color(0xFF10B981),
+                                  onTap: () => onNavigate(1),
+                                ),
                               _QuickActionButton(
                                 icon: Icons.receipt_long_rounded,
                                 label: 'Histori Transaksi',

@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
-        android:label="Smart Kasir"
+        android:label="${appName}"
         android:name="com.example.smart_kasir.SmartKasirApplication"
         android:icon="@mipmap/ic_launcher">
         <provider

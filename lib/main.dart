@@ -13,6 +13,7 @@ import 'barcode_service.dart';
 import 'voice_qris_service.dart';
 import 'owner_notif_service.dart';
 import 'splash_screen.dart';
+import 'app_flavor.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -191,46 +192,48 @@ class _SessionGateState extends State<SessionGate> {
   Future<void> _checkActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
 
-    // 1. Cek sesi Owner yang tersimpan lokal terlebih dahulu (langsung masuk meski setelah update APK / clean RAM)
-    final savedOwnerUid = prefs.getString('owner_uid');
-    if (savedOwnerUid != null && savedOwnerUid.isNotEmpty) {
-      if (mounted) {
-        setState(() {
-          _targetScreen = OwnerDashboardShell(
-            ownerId: savedOwnerUid,
-            toggleTheme: widget.toggleTheme,
-            isDarkMode: widget.isDarkMode,
-          );
-          _checking = false;
-        });
+    // 1. Cek sesi Owner yang tersimpan lokal terlebih dahulu (hanya untuk bukan Tablet POS)
+    if (!isPosTabletApp) {
+      final savedOwnerUid = prefs.getString('owner_uid');
+      if (savedOwnerUid != null && savedOwnerUid.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _targetScreen = OwnerDashboardShell(
+              ownerId: savedOwnerUid,
+              toggleTheme: widget.toggleTheme,
+              isDarkMode: widget.isDarkMode,
+            );
+            _checking = false;
+          });
+        }
+        return;
       }
-      return;
-    }
 
-    // 2. Jika belum ada di prefs (misal baru upgrade dari versi lama), tunggu FirebaseAuth pulihkan user non-null
-    User? currentUser = FirebaseAuth.instance.currentUser;
-    if (currentUser == null) {
-      try {
-        currentUser = await FirebaseAuth.instance
-            .authStateChanges()
-            .firstWhere((u) => u != null)
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {}
-    }
-
-    if (currentUser != null) {
-      await prefs.setString('owner_uid', currentUser.uid);
-      if (mounted) {
-        setState(() {
-          _targetScreen = OwnerDashboardShell(
-            ownerId: currentUser!.uid,
-            toggleTheme: widget.toggleTheme,
-            isDarkMode: widget.isDarkMode,
-          );
-          _checking = false;
-        });
+      // 2. Jika belum ada di prefs (misal baru upgrade dari versi lama), tunggu FirebaseAuth pulihkan user non-null
+      User? currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) {
+        try {
+          currentUser = await FirebaseAuth.instance
+              .authStateChanges()
+              .firstWhere((u) => u != null)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
       }
-      return;
+
+      if (currentUser != null) {
+        await prefs.setString('owner_uid', currentUser.uid);
+        if (mounted) {
+          setState(() {
+            _targetScreen = OwnerDashboardShell(
+              ownerId: currentUser!.uid,
+              toggleTheme: widget.toggleTheme,
+              isDarkMode: widget.isDarkMode,
+            );
+            _checking = false;
+          });
+        }
+        return;
+      }
     }
 
     final staffRole = prefs.getString('staff_role');
@@ -249,7 +252,9 @@ class _SessionGateState extends State<SessionGate> {
           toggleTheme: widget.toggleTheme,
           isDarkMode: widget.isDarkMode,
         );
-      } else {
+        if (mounted) setState(() => _checking = false);
+        return;
+      } else if (!isOwnerMobileApp) {
         _targetScreen = KasirSingleMenuScreen(
           ownerId: ownerId,
           staffDocId: staffDocId,
@@ -258,9 +263,9 @@ class _SessionGateState extends State<SessionGate> {
           toggleTheme: widget.toggleTheme,
           isDarkMode: widget.isDarkMode,
         );
+        if (mounted) setState(() => _checking = false);
+        return;
       }
-      if (mounted) setState(() => _checking = false);
-      return;
     }
 
     if (mounted) {
@@ -383,26 +388,30 @@ class LoginSelectionScreen extends StatelessWidget {
             child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
           ),
           const SizedBox(height: 18),
-          const Text(
-            'SMART KASIR',
-            style: TextStyle(
+          Text(
+            appDisplayTitle,
+            style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w900,
               letterSpacing: 1.0,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
               color: const Color(0xFF06B6D4).withOpacity(0.12),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text(
-              'Develop By RYU Studio',
-              style: TextStyle(
+            child: Text(
+              isPosTabletApp
+                  ? 'TABLET KASIR • Powered By RYU STUDIO'
+                  : isOwnerMobileApp
+                      ? 'OWNER & ADMIN • Powered By RYU STUDIO'
+                      : 'Powered By RYU STUDIO',
+              style: const TextStyle(
                 color: Color(0xFF0891B2),
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.4,
               ),
@@ -410,59 +419,101 @@ class LoginSelectionScreen extends StatelessWidget {
           ),
           const SizedBox(height: 28),
 
-          // Tombol Masuk sebagai Owner
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0A1632),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              icon: const Icon(Icons.store_rounded, color: Color(0xFF22D3EE)),
-              label: const Text('Masuk sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Tombol Masuk sebagai Staff
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
-                side: BorderSide(
-                  color: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
-                  width: 1.5,
+          if (isPosTabletApp) ...[
+            // KHUSUS TABLET KASIR: TIDAK ADA PILIHAN LOGIN OWNER!
+            SizedBox(
+              width: double.infinity,
+              height: 54,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0A1632),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                icon: const Icon(Icons.point_of_sale_rounded, color: Color(0xFF22D3EE)),
+                label: const Text(
+                  'Masuk sebagai Kasir / Admin',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                    ),
+                  );
+                },
               ),
-              icon: const Icon(Icons.badge_rounded),
-              label: const Text('Masuk sebagai Staff', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
-                  ),
-                );
-              },
             ),
-          ),
+            const SizedBox(height: 12),
+            Text(
+              'Perangkat Tablet Khusus Operasional Kasir & Admin Toko',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+            ),
+          ] else ...[
+            // Tombol Masuk sebagai Owner
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0A1632),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.store_rounded, color: Color(0xFF22D3EE)),
+                label: const Text('Masuk sebagai Owner', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => OwnerLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Tombol Masuk sebagai Staff / Admin
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
+                  side: BorderSide(
+                    color: isDark ? const Color(0xFF22D3EE) : const Color(0xFF0A1632),
+                    width: 1.5,
+                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.badge_rounded),
+                label: Text(
+                  isOwnerMobileApp ? 'Masuk sebagai Admin (Stok)' : 'Masuk sebagai Staff',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => StaffLoginScreen(toggleTheme: toggleTheme, isDarkMode: isDarkMode),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Text(
-            'v$kAppVersion • Web & Android POS',
+            isPosTabletApp
+                ? 'v$kAppVersion • Tablet POS Edition'
+                : isOwnerMobileApp
+                    ? 'v$kAppVersion • Owner & Admin Mobile'
+                    : 'v$kAppVersion • Web & Android POS',
             style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
           ),
         ],
@@ -888,6 +939,11 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final role = (staffData['role'] ?? 'kasir').toString();
       final staffName = (staffData['name'] ?? username).toString();
       final staffDocId = matchedStaffDoc.id;
+
+      // BLOKIR LOGIN KASIR DI APLIKASI HP OWNER & ADMIN
+      if (isOwnerMobileApp && role.toLowerCase() == 'kasir') {
+        throw '⛔ Akun Kasir hanya bisa login di Tablet SMART KASIR POS!\nAplikasi HP ini khusus untuk Owner & Admin (Kelola Stok & Monitoring).';
+      }
 
       // SINGLE-DEVICE LOCK (Khusus Admin & Kasir: 1 akun hanya bisa login di 1 perangkat)
       final activeDeviceId = (staffData['activeDeviceId'] ?? '').toString().trim();
@@ -1641,7 +1697,8 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   }
 
   void _navigateTo(int index) {
-    setState(() => _selectedIndex = index);
+    final safeIdx = (isOwnerMobileApp && index == 1) ? 0 : index;
+    setState(() => _selectedIndex = safeIdx);
   }
 
   static const _menuTitles = [
@@ -1798,6 +1855,12 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
               StoreProfileView(key: ValueKey('prof_$_activeStoreId'), ownerId: _activeStoreId),
             ];
 
+            final safeSelectedIndex = (isOwnerMobileApp && _selectedIndex == 1) ? 0 : _selectedIndex;
+            final visibleMenuIndices = isOwnerMobileApp ? const [0, 2, 3, 4, 5, 6] : const [0, 1, 2, 3, 4, 5, 6];
+            final bottomNavIndices = isOwnerMobileApp ? const [0, 2, 3, 4, 6] : const [0, 1, 2, 3, 4];
+            final bottomNavPos = bottomNavIndices.indexOf(safeSelectedIndex);
+            final railPos = visibleMenuIndices.indexOf(safeSelectedIndex);
+
             final activeBody = _isGlobalMode
                 ? GlobalBranchDashboardView(
                     ownerUid: widget.ownerId,
@@ -1805,7 +1868,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                     onSelectBranch: _switchBranch,
                     onAddBranch: _showAddBranchDialog,
                   )
-                : screens[_selectedIndex];
+                : screens[safeSelectedIndex];
 
             return Scaffold(
               appBar: AppBar(
@@ -1817,7 +1880,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                   roleColor: _isGlobalMode ? const Color(0xFF0891B2) : const Color(0xFF4F46E5),
                   subtitle: _isGlobalMode
                       ? '${branchDocs.length} Toko / Cabang'
-                      : _menuTitles[_selectedIndex],
+                      : _menuTitles[safeSelectedIndex],
                 ),
                 actions: [
                   // PEMILIH CABANG / MULTI-TOKO
@@ -1999,9 +2062,10 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                             ),
                             Expanded(
                               child: ListView.builder(
-                                itemCount: _menuTitles.length,
-                                itemBuilder: (context, idx) {
-                                  final selected = !_isGlobalMode && _selectedIndex == idx;
+                                itemCount: visibleMenuIndices.length,
+                                itemBuilder: (context, pos) {
+                                  final idx = visibleMenuIndices[pos];
+                                  final selected = !_isGlobalMode && safeSelectedIndex == idx;
                                   return ListTile(
                                     leading: Icon(_menuIcons[idx], color: selected ? const Color(0xFF4F46E5) : null),
                                     title: Text(
@@ -2028,18 +2092,19 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                   : null,
               bottomNavigationBar: isMobile
                   ? NavigationBar(
-                      selectedIndex: _selectedIndex < 5 ? _selectedIndex : 0,
-                      onDestinationSelected: (idx) {
+                      selectedIndex: bottomNavPos >= 0 ? bottomNavPos : 0,
+                      onDestinationSelected: (pos) {
                         setState(() => _isGlobalMode = false);
-                        _navigateTo(idx);
+                        _navigateTo(bottomNavIndices[pos]);
                       },
-                      destinations: const [
-                        NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
-                        NavigationDestination(icon: Icon(Icons.point_of_sale_rounded), label: 'Kasir'),
-                        NavigationDestination(icon: Icon(Icons.receipt_long_rounded), label: 'Histori'),
-                        NavigationDestination(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Buku Kas'),
-                        NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Barang'),
-                      ],
+                      destinations: bottomNavIndices
+                          .map(
+                            (idx) => NavigationDestination(
+                              icon: Icon(_menuIcons[idx]),
+                              label: _menuTitles[idx],
+                            ),
+                          )
+                          .toList(),
                     )
                   : null,
               body: Row(
@@ -2058,23 +2123,24 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
                           child: IntrinsicHeight(
                             child: NavigationRail(
                               backgroundColor: Colors.transparent,
-                              selectedIndex: _selectedIndex,
-                              onDestinationSelected: (idx) {
+                              selectedIndex: railPos >= 0 ? railPos : 0,
+                              onDestinationSelected: (pos) {
                                 setState(() => _isGlobalMode = false);
-                                _navigateTo(idx);
+                                _navigateTo(visibleMenuIndices[pos]);
                               },
                               labelType: NavigationRailLabelType.all,
                               minWidth: 86,
                               indicatorColor: const Color(0xFF4F46E5).withOpacity(0.14),
                               selectedIconTheme: const IconThemeData(color: Color(0xFF4F46E5)),
                               selectedLabelTextStyle: const TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.bold, fontSize: 12),
-                              destinations: List.generate(
-                                _menuTitles.length,
-                                (idx) => NavigationRailDestination(
-                                  icon: Icon(_menuIcons[idx]),
-                                  label: Text(_menuTitles[idx]),
-                                ),
-                              ),
+                              destinations: visibleMenuIndices
+                                  .map(
+                                    (idx) => NavigationRailDestination(
+                                      icon: Icon(_menuIcons[idx]),
+                                      label: Text(_menuTitles[idx]),
+                                    ),
+                                  )
+                                  .toList(),
                             ),
                           ),
                         ),
@@ -2668,7 +2734,7 @@ class AppBrandFooterBar extends StatelessWidget {
           const SizedBox(width: 7),
           Flexible(
             child: Text(
-              'SMART KASIR • Develop By RYU Studio • v$kAppVersion',
+              '$appDisplayTitle • Powered By RYU STUDIO • v$kAppVersion',
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,

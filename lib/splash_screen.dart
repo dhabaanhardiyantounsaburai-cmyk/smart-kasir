@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'app_flavor.dart';
 import 'barcode_service.dart';
 
 /// Splash Screen Animasi Pembuka: SMART KASIR • Powered By RYU STUDIO
@@ -144,15 +145,38 @@ class _SmartKasirSplashScreenState extends State<SmartKasirSplashScreen>
                       position: _textSlide,
                       child: Column(
                         children: [
-                          const Text(
-                            'SMART KASIR',
-                            style: TextStyle(
+                          Text(
+                            appDisplayTitle,
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 28,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 3.2,
+                              letterSpacing: 3.0,
                             ),
                           ),
+                          if (appFlavorBadge.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF06B6D4).withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFF22D3EE).withOpacity(0.55),
+                                  width: 1,
+                                ),
+                              ),
+                              child: Text(
+                                appFlavorBadge,
+                                style: const TextStyle(
+                                  color: Color(0xFF67E8F9),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.6,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Container(
                             width: 56,
