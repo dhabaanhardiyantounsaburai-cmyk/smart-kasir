@@ -73,6 +73,15 @@ class _StaffManagementViewState extends State<StaffManagementView> {
       'createdAt': FieldValue.serverTimestamp(),
     });
 
+    OwnerNotificationService.logStoreActivity(
+      ownerId: widget.ownerId,
+      type: 'staff_add',
+      title: 'Tambah User Staff: $name',
+      body: 'Owner menambahkan akun $_selectedRole dengan username "$user".',
+      actorName: 'Owner',
+      sendPush: false,
+    );
+
     _nameCtrl.clear();
     _userCtrl.clear();
     _passwordCtrl.clear();
@@ -119,6 +128,14 @@ class _StaffManagementViewState extends State<StaffManagementView> {
       'activeDeviceId': '',
       'isOnline': false,
     });
+    OwnerNotificationService.logStoreActivity(
+      ownerId: widget.ownerId,
+      type: 'staff_reset',
+      title: 'Reset Sesi Perangkat: $staffName',
+      body: 'Owner memutus sesi perangkat lama akun "$staffName".',
+      actorName: 'Owner',
+      sendPush: false,
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -338,7 +355,18 @@ class _StaffManagementViewState extends State<StaffManagementView> {
                           IconButton(
                             tooltip: 'Hapus Staff',
                             icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                            onPressed: () => docs[i].reference.delete(),
+                            onPressed: () async {
+                              final roleStr = isKasir ? 'Kasir' : 'Admin';
+                              await docs[i].reference.delete();
+                              OwnerNotificationService.logStoreActivity(
+                                ownerId: widget.ownerId,
+                                type: 'staff_delete',
+                                title: 'Hapus User Staff: $staffName',
+                                body: 'Owner menghapus akun $roleStr "$staffName".',
+                                actorName: 'Owner',
+                                sendPush: false,
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -484,6 +512,14 @@ class _StoreProfileViewState extends State<StoreProfileView> {
         'logoUrl': _logoUrl,
         'qrisPayload': _qrisCtrl.text.trim(),
       });
+      OwnerNotificationService.logStoreActivity(
+        ownerId: widget.ownerId,
+        type: 'settings_update',
+        title: 'Perubahan Setting Toko',
+        body: 'Owner memperbarui profil toko "${_nameCtrl.text.trim()}"${_qrisCtrl.text.trim().isNotEmpty ? ' & QRIS aktif' : ''}.',
+        actorName: 'Owner',
+        sendPush: false,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Profil, Logo & QRIS Toko Berhasil Disimpan!'), backgroundColor: Color(0xFF10B981)),
@@ -1046,6 +1082,19 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                             onChanged: (v) async {
                               await QrisOwnerBridge.setEnabled(v);
                               final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                              try {
+                                await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).update({
+                                  'qrisBridgeEnabled': v && granted,
+                                });
+                              } catch (_) {}
+                              OwnerNotificationService.logStoreActivity(
+                                ownerId: widget.ownerId,
+                                type: 'settings_update',
+                                title: 'Jembatan QRIS Otomatis ${v ? 'Diaktifkan' : 'Dimatikan'}',
+                                body: 'Owner ${v ? 'mengaktifkan' : 'menonaktifkan'} auto-verifikasi QRIS dari notifikasi HP Owner.',
+                                actorName: 'Owner',
+                                sendPush: false,
+                              );
                               setState(() {
                                 _qrisBridgeEnabled = v;
                                 _notifAccessGranted = granted;
@@ -1078,6 +1127,11 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                                   await QrisOwnerBridge.openAndroidNotificationSettings();
                                   await Future.delayed(const Duration(seconds: 1));
                                   final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                                  try {
+                                    await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).update({
+                                      'qrisBridgeEnabled': _qrisBridgeEnabled && granted,
+                                    });
+                                  } catch (_) {}
                                   if (mounted) setState(() => _notifAccessGranted = granted);
                                 },
                               ),
@@ -1087,6 +1141,11 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                                 onPressed: () async {
                                   final log = await QrisOwnerBridge.getLastQrisLog();
                                   final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+                                  try {
+                                    await FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).update({
+                                      'qrisBridgeEnabled': _qrisBridgeEnabled && granted,
+                                    });
+                                  } catch (_) {}
                                   if (mounted) {
                                     setState(() {
                                       _lastQrisLog = log;

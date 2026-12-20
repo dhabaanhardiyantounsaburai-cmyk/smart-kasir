@@ -90,16 +90,21 @@ class _CashierViewState extends State<CashierView> {
   final StringBuffer _scanBuffer = StringBuffer();
   DateTime _lastScanKeyTime = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _scanBurstTimer;
+  Timer? _statusRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    _statusRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _scanBurstTimer?.cancel();
+    _statusRefreshTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _searchCtrl.dispose();
     super.dispose();
@@ -1562,6 +1567,107 @@ class _CashierViewState extends State<CashierView> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 0. INDIKATOR LIVE: STATUS QRIS OTOMATIS & STATUS OWNER (ONLINE / OFFLINE)
+                StreamBuilder<DocumentSnapshot>(
+                  stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
+                  builder: (context, storeSnap) {
+                    final sData = storeSnap.hasData && storeSnap.data!.exists
+                        ? (storeSnap.data!.data() as Map<String, dynamic>)
+                        : <String, dynamic>{};
+                    final liveQris = (sData['qrisPayload'] ?? widget.qrisPayload).toString().trim();
+                    final qrisBridgeActive = sData['qrisBridgeEnabled'] == true;
+                    final hasQris = liveQris.isNotEmpty;
+                    final qrisAutoReady = hasQris && qrisBridgeActive;
+
+                    final ownerOnlineFlag = sData['ownerOnline'] == true;
+                    final ownerLastSeenTs = sData['ownerLastSeen'] as Timestamp?;
+                    final ownerIsOnline = ownerOnlineFlag &&
+                        ownerLastSeenTs != null &&
+                        DateTime.now().difference(ownerLastSeenTs.toDate()).inSeconds <= 180;
+
+                    final Color qrisColor = qrisAutoReady
+                        ? const Color(0xFF10B981)
+                        : hasQris
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF64748B);
+                    final String qrisLabel = qrisAutoReady
+                        ? 'QRIS Otomatis: Siap'
+                        : hasQris
+                            ? 'QRIS: Verifikasi Manual'
+                            : 'QRIS: Belum Diatur';
+
+                    final Color ownerColor = ownerIsOnline ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+                    final String ownerLabel = ownerIsOnline ? 'Owner: Online' : 'Owner: Offline';
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: qrisColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: qrisColor.withOpacity(0.4)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  qrisAutoReady ? Icons.qr_code_2_rounded : Icons.qr_code_rounded,
+                                  size: 14,
+                                  color: qrisColor,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  qrisLabel,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: qrisColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: ownerColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: ownerColor.withOpacity(0.4)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: ownerColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  ownerLabel,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: ownerColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
                 // 1. BAR PENCARIAN & AUTO-SCAN BARCODE (BLUETOOTH / USB)
                 TextField(
                   controller: _searchCtrl,

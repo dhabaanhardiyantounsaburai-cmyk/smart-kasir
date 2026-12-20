@@ -22,6 +22,7 @@ import 'views/product_management_view.dart';
 import 'views/staff_and_profile_views.dart';
 import 'views/global_branch_dashboard_view.dart';
 import 'views/super_admin_view.dart';
+import 'views/activity_log_view.dart';
 
 bool isStoreSubscriptionBlocked(Map<String, dynamic> storeData, {bool isSuperAdmin = false}) {
   if (isSuperAdmin) return false;
@@ -1197,6 +1198,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
   late String _activeStoreId;
   bool _isGlobalMode = false;
   StreamSubscription<QuerySnapshot>? _txSub;
+  Timer? _ownerHeartbeatTimer;
   bool _txListenerInitialized = false;
   int _unreadTxCount = 0;
   Map<String, dynamic> _latestStoreData = {};
@@ -1210,6 +1212,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     _activeStoreId = widget.ownerId;
     _ensureOwnerUidBackfill();
     _startTransactionNotificationListener();
+    _startOwnerHeartbeat();
     QrisOwnerBridge.startForOwner(_activeStoreId);
     OwnerNotificationService.startListeningForOwner(ownerId: _activeStoreId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1217,6 +1220,41 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
       _promptBatteryExemptionIfNeeded();
       OwnerNotificationService.registerClickListener(_handleNotificationClick);
     });
+  }
+
+  void _startOwnerHeartbeat() {
+    _ownerHeartbeatTimer?.cancel();
+    _pushOwnerPresence();
+    _ownerHeartbeatTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      _pushOwnerPresence();
+    });
+  }
+
+  Future<void> _pushOwnerPresence() async {
+    try {
+      final updateData = <String, dynamic>{
+        'ownerOnline': true,
+        'ownerLastSeen': FieldValue.serverTimestamp(),
+      };
+      if (!kIsWeb) {
+        final enabled = await QrisOwnerBridge.isEnabled();
+        final granted = await QrisOwnerBridge.isAndroidNotificationAccessGranted();
+        updateData['qrisBridgeEnabled'] = enabled && granted;
+      }
+      await FirebaseFirestore.instance
+          .collection('stores')
+          .doc(_activeStoreId)
+          .update(updateData);
+    } catch (_) {}
+  }
+
+  Future<void> _setOwnerOffline() async {
+    try {
+      await FirebaseFirestore.instance.collection('stores').doc(_activeStoreId).update({
+        'ownerOnline': false,
+        'ownerLastSeen': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
   }
 
   Future<void> _handleNotificationClick(Map<String, String> payload) async {
@@ -1385,6 +1423,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     _txSub?.cancel();
     _txListenerInitialized = false;
     _startTransactionNotificationListener();
+    _startOwnerHeartbeat();
     QrisOwnerBridge.startForOwner(_activeStoreId);
     OwnerNotificationService.startListeningForOwner(ownerId: _activeStoreId);
   }
@@ -1484,6 +1523,8 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
 
   @override
   void dispose() {
+    _ownerHeartbeatTimer?.cancel();
+    _setOwnerOffline();
     _txSub?.cancel();
     QrisOwnerBridge.stop();
     super.dispose();
@@ -1709,6 +1750,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     'Barang',
     'Staff',
     'Setting',
+    'Log',
   ];
 
   static const _menuIcons = [
@@ -1719,6 +1761,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     Icons.inventory_2_rounded,
     Icons.badge_rounded,
     Icons.settings_rounded,
+    Icons.history_edu_rounded,
   ];
 
   @override
@@ -1853,10 +1896,11 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
               ProductManagementView(key: ValueKey('prod_$_activeStoreId'), ownerId: _activeStoreId, actorName: 'Owner'),
               StaffManagementView(key: ValueKey('staff_$_activeStoreId'), ownerId: _activeStoreId),
               StoreProfileView(key: ValueKey('prof_$_activeStoreId'), ownerId: _activeStoreId),
+              ActivityLogView(key: ValueKey('log_$_activeStoreId'), ownerId: _activeStoreId),
             ];
 
             final safeSelectedIndex = (isOwnerMobileApp && _selectedIndex == 1) ? 0 : _selectedIndex;
-            final visibleMenuIndices = isOwnerMobileApp ? const [0, 2, 3, 4, 5, 6] : const [0, 1, 2, 3, 4, 5, 6];
+            final visibleMenuIndices = isOwnerMobileApp ? const [0, 2, 3, 4, 5, 7, 6] : const [0, 1, 2, 3, 4, 5, 7, 6];
             final bottomNavIndices = isOwnerMobileApp ? const [0, 2, 3, 4, 6] : const [0, 1, 2, 3, 4];
             final bottomNavPos = bottomNavIndices.indexOf(safeSelectedIndex);
             final railPos = visibleMenuIndices.indexOf(safeSelectedIndex);

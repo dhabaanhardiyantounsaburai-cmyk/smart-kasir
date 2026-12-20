@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils.dart';
+import '../owner_notif_service.dart';
 
 class CashbookView extends StatefulWidget {
   final String ownerId;
@@ -82,6 +83,14 @@ class _CashbookViewState extends State<CashbookView> {
                 'amount': amount,
                 'createdAt': Timestamp.fromDate(DateTime.now()),
               });
+              OwnerNotificationService.logStoreActivity(
+                ownerId: widget.ownerId,
+                type: 'cashbook_add',
+                title: 'Catat Pengeluaran: $title',
+                body: 'Owner mencatat pengeluaran sebesar ${formatRupiah(amount)}.',
+                actorName: 'Owner',
+                sendPush: false,
+              );
               if (c.mounted) Navigator.pop(c);
             },
             child: const Text('Simpan'),
@@ -299,7 +308,18 @@ class _CashbookViewState extends State<CashbookView> {
                                           ),
                                           IconButton(
                                             icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.grey),
-                                            onPressed: () => expDocs[i].reference.delete(),
+                                            onPressed: () async {
+                                              final expTitle = (d['title'] ?? 'Pengeluaran').toString();
+                                              await expDocs[i].reference.delete();
+                                              OwnerNotificationService.logStoreActivity(
+                                                ownerId: widget.ownerId,
+                                                type: 'cashbook_delete',
+                                                title: 'Hapus Pengeluaran: $expTitle',
+                                                body: 'Owner menghapus catatan pengeluaran sebesar ${formatRupiah(amount)}.',
+                                                actorName: 'Owner',
+                                                sendPush: false,
+                                              );
+                                            },
                                           ),
                                         ],
                                       ),

@@ -2138,7 +2138,18 @@ class _ProductManagementViewState extends State<ProductManagementView> {
                                         IconButton.filledTonal(
                                           icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
                                           tooltip: 'Hapus Barang',
-                                          onPressed: () => doc.reference.delete(),
+                                          onPressed: () async {
+                                            final prodName = (d['name'] ?? 'Produk').toString();
+                                            await doc.reference.delete();
+                                            OwnerNotificationService.logStoreActivity(
+                                              ownerId: widget.ownerId,
+                                              type: 'product_delete',
+                                              title: 'Hapus Barang: $prodName',
+                                              body: '${widget.actorName} menghapus barang "$prodName" dari daftar produk.',
+                                              actorName: widget.actorName,
+                                              sendPush: widget.actorName.toLowerCase() != 'owner',
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),

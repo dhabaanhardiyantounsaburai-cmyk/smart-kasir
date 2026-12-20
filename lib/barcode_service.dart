@@ -8,7 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'app_flavor.dart';
 
-const String kAppVersion = '2.6.0';
+const String kAppVersion = '2.7.0';
 
 /// Notifier progres unduhan update di latar belakang (tampil di footer tanpa mengganggu kasir)
 final ValueNotifier<String?> appUpdateBannerNotifier = ValueNotifier<String?>(null);

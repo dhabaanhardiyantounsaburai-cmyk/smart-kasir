@@ -289,6 +289,12 @@ class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
                                 onTap: () => onNavigate(5),
                               ),
                               _QuickActionButton(
+                                icon: Icons.history_edu_rounded,
+                                label: 'Log Aktivitas',
+                                color: const Color(0xFF0891B2),
+                                onTap: () => onNavigate(7),
+                              ),
+                              _QuickActionButton(
                                 icon: Icons.settings_rounded,
                                 label: 'Setting',
                                 color: const Color(0xFF64748B),

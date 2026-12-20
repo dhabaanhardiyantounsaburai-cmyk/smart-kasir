@@ -138,7 +138,7 @@ class OwnerNotificationService {
     } catch (_) {}
   }
 
-  /// Catat aktivitas toko ke Firestore & langsung kirim Push Notification FCM ke HP Owner
+  /// Catat aktivitas toko ke Firestore & (opsional) kirim Push Notification FCM ke HP Owner
   static Future<void> logStoreActivity({
     required String ownerId,
     required String type,
@@ -146,15 +146,18 @@ class OwnerNotificationService {
     required String body,
     String actorName = '',
     String refId = '',
+    bool sendPush = true,
   }) async {
     // 1. Kirim Push Notification Resmi (tembus Lock Screen & Clear RAM di Infinix, Xiaomi, OPPO, Samsung!)
-    unawaited(_sendOneSignalPush(
-      ownerId: ownerId,
-      type: type,
-      title: title,
-      body: body,
-      refId: refId,
-    ));
+    if (sendPush) {
+      unawaited(_sendOneSignalPush(
+        ownerId: ownerId,
+        type: type,
+        title: title,
+        body: body,
+        refId: refId,
+      ));
+    }
 
     // 2. Simpan juga ke Firestore sebagai arsip log aktivitas toko
     try {
