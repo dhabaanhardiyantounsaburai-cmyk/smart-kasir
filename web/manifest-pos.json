@@ -1,0 +1,35 @@
+{
+    "name": "SMART KASIR POS",
+    "short_name": "Smart Kasir POS",
+    "start_url": "/?pos=ryustudio",
+    "display": "standalone",
+    "background_color": "#0A1632",
+    "theme_color": "#0A1632",
+    "description": "SMART KASIR POS • Powered By RYU STUDIO — Aplikasi Kasir Desktop & Tablet",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

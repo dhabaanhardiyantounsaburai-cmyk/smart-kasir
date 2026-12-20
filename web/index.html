@@ -35,17 +35,26 @@
   -->
   <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
 
-  <!-- iOS meta tags & icons -->
+  <!-- iOS & Desktop PWA meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SMART KASIR">
+  <meta name="theme-color" content="#0A1632">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>SMART KASIR • Develop By RYU Studio</title>
-  <link rel="manifest" href="manifest.json">
+  <title>SMART KASIR • Powered By RYU STUDIO</title>
+  <link id="app-manifest" rel="manifest" href="manifest.json">
+  <script>
+    if (window.location.search.toLowerCase().indexOf('pos=ryustudio') !== -1) {
+      var m = document.getElementById('app-manifest');
+      if (m) m.setAttribute('href', 'manifest-pos.json');
+      document.title = 'SMART KASIR POS • Powered By RYU STUDIO';
+    }
+  </script>
 </head>
 <body>
   <!--

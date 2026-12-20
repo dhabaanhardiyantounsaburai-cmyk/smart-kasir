@@ -1,12 +1,12 @@
 {
-    "name": "smart_kasir",
-    "short_name": "smart_kasir",
-    "start_url": ".",
+    "name": "SMART KASIR Owner",
+    "short_name": "Smart Kasir",
+    "start_url": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0A1632",
+    "theme_color": "#0A1632",
+    "description": "SMART KASIR • Powered By RYU STUDIO — Portal Monitoring Owner & Admin",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
