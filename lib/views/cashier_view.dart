@@ -9,6 +9,9 @@ import '../voice_qris_service.dart';
 import '../printer_service.dart';
 import '../owner_notif_service.dart';
 
+/// Notifier waktu scan terakhir dari Barcode Scanner Bluetooth / USB (HID)
+final ValueNotifier<DateTime?> lastBarcodeScanNotifier = ValueNotifier<DateTime?>(null);
+
 class CashierView extends StatefulWidget {
   final String ownerId;
   final String storeName;
@@ -131,6 +134,7 @@ class _CashierViewState extends State<CashierView> {
     final code = _scanBuffer.toString().trim();
     _scanBuffer.clear();
     if (code.length >= 4 && mounted) {
+      lastBarcodeScanNotifier.value = DateTime.now();
       SystemSound.play(SystemSoundType.click);
       _handleBarcodeScanned(code);
     }
@@ -1642,107 +1646,6 @@ class _CashierViewState extends State<CashierView> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 0. INDIKATOR LIVE: STATUS QRIS OTOMATIS & STATUS OWNER (ONLINE / OFFLINE)
-                StreamBuilder<DocumentSnapshot>(
-                  stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
-                  builder: (context, storeSnap) {
-                    final sData = storeSnap.hasData && storeSnap.data!.exists
-                        ? (storeSnap.data!.data() as Map<String, dynamic>)
-                        : <String, dynamic>{};
-                    final liveQris = (sData['qrisPayload'] ?? widget.qrisPayload).toString().trim();
-                    final qrisBridgeActive = sData['qrisBridgeEnabled'] == true;
-                    final hasQris = liveQris.isNotEmpty;
-                    final qrisAutoReady = hasQris && qrisBridgeActive;
-
-                    final ownerOnlineFlag = sData['ownerOnline'] == true;
-                    final ownerLastSeenTs = sData['ownerLastSeen'] as Timestamp?;
-                    final ownerIsOnline = ownerOnlineFlag &&
-                        ownerLastSeenTs != null &&
-                        DateTime.now().difference(ownerLastSeenTs.toDate()).inSeconds <= 180;
-
-                    final Color qrisColor = qrisAutoReady
-                        ? const Color(0xFF10B981)
-                        : hasQris
-                            ? const Color(0xFFF59E0B)
-                            : const Color(0xFF64748B);
-                    final String qrisLabel = qrisAutoReady
-                        ? 'QRIS Otomatis: Siap'
-                        : hasQris
-                            ? 'QRIS: Verifikasi Manual'
-                            : 'QRIS: Belum Diatur';
-
-                    final Color ownerColor = ownerIsOnline ? const Color(0xFF10B981) : const Color(0xFFEF4444);
-                    final String ownerLabel = ownerIsOnline ? 'Owner: Online' : 'Owner: Offline';
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: qrisColor.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: qrisColor.withOpacity(0.4)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  qrisAutoReady ? Icons.qr_code_2_rounded : Icons.qr_code_rounded,
-                                  size: 14,
-                                  color: qrisColor,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  qrisLabel,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: qrisColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: ownerColor.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: ownerColor.withOpacity(0.4)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: ownerColor,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  ownerLabel,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: ownerColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-
                 // 1. BAR PENCARIAN & AUTO-SCAN BARCODE (BLUETOOTH / USB)
                 TextField(
                   controller: _searchCtrl,
@@ -2044,57 +1947,6 @@ class _CashierViewState extends State<CashierView> {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        InkWell(
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: () => showQuickPrinterSetupDialog(
-                            context: context,
-                            storeName: widget.storeName,
-                            onStateChanged: () {
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: ThermalPrinterService.isConnected
-                                  ? const Color(0xFF10B981).withOpacity(0.14)
-                                  : const Color(0xFF4F46E5).withOpacity(0.08),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: ThermalPrinterService.isConnected
-                                    ? const Color(0xFF10B981)
-                                    : const Color(0xFF4F46E5).withOpacity(0.35),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  ThermalPrinterService.isConnected
-                                      ? Icons.print_rounded
-                                      : Icons.bluetooth_searching_rounded,
-                                  size: 15,
-                                  color: ThermalPrinterService.isConnected
-                                      ? const Color(0xFF059669)
-                                      : const Color(0xFF4F46E5),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  ThermalPrinterService.isConnected
-                                      ? ThermalPrinterService.connectedPrinterName
-                                      : 'Printer',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: ThermalPrinterService.isConnected
-                                        ? const Color(0xFF059669)
-                                        : const Color(0xFF4F46E5),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                         if (_cart.isNotEmpty) ...[
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(

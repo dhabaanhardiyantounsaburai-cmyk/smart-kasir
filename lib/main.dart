@@ -14,6 +14,7 @@ import 'voice_qris_service.dart';
 import 'owner_notif_service.dart';
 import 'splash_screen.dart';
 import 'app_flavor.dart';
+import 'printer_service.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -2476,7 +2477,7 @@ class AdminSingleMenuScreen extends StatelessWidget {
 // ==========================================
 // 6. ROLE STAFF KASIR (HANYA MENU KASIR)
 // ==========================================
-class KasirSingleMenuScreen extends StatelessWidget {
+class KasirSingleMenuScreen extends StatefulWidget {
   final String ownerId;
   final String staffDocId;
   final String storeName;
@@ -2495,39 +2496,232 @@ class KasirSingleMenuScreen extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<KasirSingleMenuScreen> createState() => _KasirSingleMenuScreenState();
+}
+
+class _KasirSingleMenuScreenState extends State<KasirSingleMenuScreen> {
+  Timer? _tickTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _tickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tickTimer?.cancel();
+    super.dispose();
+  }
+
+  Widget _buildStatusPills(BuildContext context, Map<String, dynamic> storeData, String liveStoreName) {
+    final liveQris = (storeData['qrisPayload'] ?? '').toString().trim();
+    final qrisBridgeActive = storeData['qrisBridgeEnabled'] == true;
+    final hasQris = liveQris.isNotEmpty;
+    final qrisAutoReady = hasQris && qrisBridgeActive;
+
+    final ownerOnlineFlag = storeData['ownerOnline'] == true;
+    final ownerLastSeenTs = storeData['ownerLastSeen'] as Timestamp?;
+    final ownerIsOnline = ownerOnlineFlag &&
+        ownerLastSeenTs != null &&
+        DateTime.now().difference(ownerLastSeenTs.toDate()).inSeconds <= 180;
+
+    final Color qrisColor = qrisAutoReady
+        ? const Color(0xFF10B981)
+        : hasQris
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFF64748B);
+    final String qrisLabel = qrisAutoReady
+        ? 'QRIS Otomatis: Siap'
+        : hasQris
+            ? 'QRIS: Manual'
+            : 'QRIS: Belum Diatur';
+
+    final Color ownerColor = ownerIsOnline ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+    final String ownerLabel = ownerIsOnline ? 'Owner: Online' : 'Owner: Offline';
+
+    Widget buildChip({
+      required Color color,
+      required Widget leading,
+      required String label,
+      VoidCallback? onTap,
+    }) {
+      final box = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withOpacity(0.42)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            leading,
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      );
+      if (onTap == null) return box;
+      return InkWell(borderRadius: BorderRadius.circular(20), onTap: onTap, child: box);
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. QRIS Otomatis
+        buildChip(
+          color: qrisColor,
+          leading: Icon(qrisAutoReady ? Icons.qr_code_2_rounded : Icons.qr_code_rounded, size: 13.5, color: qrisColor),
+          label: qrisLabel,
+        ),
+        const SizedBox(width: 6),
+        // 2. Owner Online / Offline
+        buildChip(
+          color: ownerColor,
+          leading: Container(
+            width: 7.5,
+            height: 7.5,
+            decoration: BoxDecoration(color: ownerColor, shape: BoxShape.circle),
+          ),
+          label: ownerLabel,
+        ),
+        const SizedBox(width: 6),
+        // 3. Printer Thermal (Klik untuk hubungkan / atur printer)
+        ValueListenableBuilder<int>(
+          valueListenable: ThermalPrinterService.statusNotifier,
+          builder: (_, __, ___) {
+            final connected = ThermalPrinterService.isConnected;
+            final pColor = connected ? const Color(0xFF059669) : const Color(0xFF4F46E5);
+            return buildChip(
+              color: pColor,
+              leading: Icon(
+                connected ? Icons.print_rounded : Icons.bluetooth_searching_rounded,
+                size: 13.5,
+                color: pColor,
+              ),
+              label: connected ? ThermalPrinterService.connectedPrinterName : 'Printer',
+              onTap: () => showQuickPrinterSetupDialog(
+                context: context,
+                storeName: liveStoreName,
+                onStateChanged: () {
+                  ThermalPrinterService.notifyStatusChanged();
+                  if (mounted) setState(() {});
+                },
+              ),
+            );
+          },
+        ),
+        const SizedBox(width: 6),
+        // 4. Indikator Barcode Scanner (Bluetooth HID / USB)
+        ValueListenableBuilder<DateTime?>(
+          valueListenable: lastBarcodeScanNotifier,
+          builder: (_, lastScan, __) {
+            final hasScanned = lastScan != null;
+            final sColor = hasScanned ? const Color(0xFF059669) : const Color(0xFF0891B2);
+            return buildChip(
+              color: sColor,
+              leading: Icon(Icons.qr_code_scanner_rounded, size: 13.5, color: sColor),
+              label: hasScanned ? 'Scanner: Aktif' : 'Scanner: Siap',
+              onTap: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      hasScanned
+                          ? '✅ Barcode Scanner terdeteksi aktif! Scan terakhir pukul ${formatJam(lastScan)}. Langsung tembak barcode produk kapan saja.'
+                          : '🔫 Mode Auto-Scan Bluetooth/USB aktif! Pastikan scanner sudah terhubung Bluetooth/USB ke perangkat ini lalu langsung tembak barcode.',
+                    ),
+                    backgroundColor: sColor,
+                    duration: const Duration(seconds: 3),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width >= 820;
+
     return StaffSessionWrapper(
-      ownerId: ownerId,
-      staffDocId: staffDocId,
-      toggleTheme: toggleTheme,
-      isDarkMode: isDarkMode,
+      ownerId: widget.ownerId,
+      staffDocId: widget.staffDocId,
+      toggleTheme: widget.toggleTheme,
+      isDarkMode: widget.isDarkMode,
       builder: (onLogout) => StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('stores').doc(ownerId).snapshots(),
+        stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
         builder: (context, storeSnap) {
           final storeData = storeSnap.hasData && storeSnap.data!.exists
               ? (storeSnap.data!.data() as Map<String, dynamic>)
               : <String, dynamic>{};
-          final liveStoreName = (storeData['storeName'] ?? storeName).toString();
+          final liveStoreName = (storeData['storeName'] ?? widget.storeName).toString();
           final storeAddress = (storeData['address'] ?? '').toString();
           final storePhone = (storeData['phone'] ?? '').toString();
           final logoBase64 = (storeData['logoBase64'] ?? '').toString();
           final logoUrl = (storeData['logoUrl'] ?? '').toString();
           final qrisPayload = (storeData['qrisPayload'] ?? '').toString();
 
+          final statusPills = _buildStatusPills(context, storeData, liveStoreName);
+
           return Scaffold(
             appBar: AppBar(
-              title: StoreHeaderTitle(
-                storeName: liveStoreName,
-                logoBase64: logoBase64,
-                logoUrl: logoUrl,
-                roleLabel: 'KASIR',
-                roleColor: const Color(0xFF10B981),
-                subtitle: 'Kasir: $staffName',
+              title: Row(
+                children: [
+                  Flexible(
+                    flex: isWide ? 0 : 1,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: isWide ? 240 : double.infinity),
+                      child: StoreHeaderTitle(
+                        storeName: liveStoreName,
+                        logoBase64: logoBase64,
+                        logoUrl: logoUrl,
+                        roleLabel: 'KASIR',
+                        roleColor: const Color(0xFF10B981),
+                        subtitle: 'Kasir: ${widget.staffName}',
+                      ),
+                    ),
+                  ),
+                  if (isWide) ...[
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: statusPills,
+                      ),
+                    ),
+                  ],
+                ],
               ),
+              bottom: !isWide
+                  ? PreferredSize(
+                      preferredSize: const Size.fromHeight(38),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: statusPills,
+                        ),
+                      ),
+                    )
+                  : null,
               actions: [
                 IconButton(
-                  icon: Icon(isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
-                  onPressed: toggleTheme,
+                  icon: Icon(widget.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded),
+                  onPressed: widget.toggleTheme,
                 ),
                 IconButton(
                   icon: const Icon(Icons.logout_rounded, color: Colors.redAccent),
@@ -2541,14 +2735,14 @@ class KasirSingleMenuScreen extends StatelessWidget {
               children: [
                 Expanded(
                   child: CashierView(
-                    ownerId: ownerId,
+                    ownerId: widget.ownerId,
                     storeName: liveStoreName,
                     storeAddress: storeAddress,
                     storePhone: storePhone,
                     logoBase64: logoBase64,
                     logoUrl: logoUrl,
                     qrisPayload: qrisPayload,
-                    cashierName: staffName,
+                    cashierName: widget.staffName,
                   ),
                 ),
                 const AppBrandFooterBar(),

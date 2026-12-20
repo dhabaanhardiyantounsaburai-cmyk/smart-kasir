@@ -56,19 +56,32 @@
         const server = await device.gatt.connect();
         const services = await server.getPrimaryServices();
         let foundChar = null;
+        let fallbackChar = null;
 
         for (const service of services) {
           try {
             const chars = await service.getCharacteristics();
             for (const c of chars) {
-              if (c.properties.writeWithoutResponse || c.properties.write) {
+              const uuid = (c.uuid || '').toLowerCase();
+              const canWriteNoResp = !!c.properties.writeWithoutResponse;
+              const canWrite = !!c.properties.write;
+              if (!canWriteNoResp && !canWrite) continue;
+
+              // Prioritaskan karakteristik cetak thermal standar (RPP02N / Panda / Eppos = 00002af1)
+              if (uuid.indexOf('2af1') !== -1 || uuid.indexOf('bef8d6c9') !== -1 || uuid.indexOf('ff02') !== -1) {
                 foundChar = c;
                 break;
+              }
+              if (!fallbackChar) {
+                fallbackChar = c;
+              } else if (!fallbackChar.properties.writeWithoutResponse && canWriteNoResp) {
+                fallbackChar = c;
               }
             }
           } catch (_) {}
           if (foundChar) break;
         }
+        if (!foundChar) foundChar = fallbackChar;
 
         if (!foundChar) {
           try { device.gatt.disconnect(); } catch (_) {}
@@ -147,15 +160,22 @@
         const data = base64ToUint8Array(base64Bytes);
 
         if (connectedType === 'BLE' && bleCharacteristic && bleDevice && bleDevice.gatt.connected) {
-          const chunkSize = 100;
+          // 20 byte per paket = aman 100% untuk MTU BLE standar Windows & RPP02N/Kassen/Eppos!
+          const chunkSize = 20;
           for (let offset = 0; offset < data.length; offset += chunkSize) {
             const chunk = data.slice(offset, offset + chunkSize);
-            if (bleCharacteristic.properties.writeWithoutResponse) {
-              await bleCharacteristic.writeValueWithoutResponse(chunk);
+            if (bleCharacteristic.properties.writeWithoutResponse && bleCharacteristic.writeValueWithoutResponse) {
+              try {
+                await bleCharacteristic.writeValueWithoutResponse(chunk);
+              } catch (_) {
+                await bleCharacteristic.writeValue(chunk);
+              }
+            } else if (bleCharacteristic.writeValueWithResponse) {
+              await bleCharacteristic.writeValueWithResponse(chunk);
             } else {
               await bleCharacteristic.writeValue(chunk);
             }
-            await new Promise((r) => setTimeout(r, 25));
+            await new Promise((r) => setTimeout(r, 15));
           }
           return JSON.stringify({ ok: true });
         }

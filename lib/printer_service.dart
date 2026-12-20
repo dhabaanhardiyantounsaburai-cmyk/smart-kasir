@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, ValueNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'utils.dart';
 import 'printer_platform_stub.dart'
@@ -12,8 +12,13 @@ import 'printer_platform_stub.dart'
 /// 2) Web Serial (Bluetooth Classic / USB COM) langsung dari Chrome/Edge PC/Mac
 /// 3) Cetak Struk Thermal Browser (universal fallback untuk semua driver printer)
 class ThermalPrinterService {
+  static final ValueNotifier<int> statusNotifier = ValueNotifier<int>(0);
   static bool get isConnected => platformIsConnected();
   static String get connectedPrinterName => platformConnectedName();
+
+  static void notifyStatusChanged() {
+    statusNotifier.value++;
+  }
 
   static Future<int> getPaperWidthMm() async {
     final prefs = await SharedPreferences.getInstance();
@@ -35,8 +40,18 @@ class ThermalPrinterService {
     await prefs.setBool('smart_kasir_auto_print', enabled);
   }
 
-  static Future<Map<String, dynamic>> connectBluetooth() => platformConnectBluetooth();
-  static Future<Map<String, dynamic>> connectSerial() => platformConnectSerial();
+  static Future<Map<String, dynamic>> connectBluetooth() async {
+    final res = await platformConnectBluetooth();
+    notifyStatusChanged();
+    return res;
+  }
+
+  static Future<Map<String, dynamic>> connectSerial() async {
+    final res = await platformConnectSerial();
+    notifyStatusChanged();
+    return res;
+  }
+
   static Future<Map<String, dynamic>> getPairedBluetoothDevices() => platformGetPairedDevices();
   static Future<void> openBluetoothSettings() => platformOpenBluetoothSettings();
 
@@ -47,6 +62,7 @@ class ThermalPrinterService {
       await prefs.setString('smart_kasir_bt_addr', address);
       await prefs.setString('smart_kasir_bt_name', (res['name'] ?? name).toString());
     }
+    notifyStatusChanged();
     return res;
   }
 
@@ -65,7 +81,10 @@ class ThermalPrinterService {
     return false;
   }
 
-  static Future<void> disconnect() => platformDisconnect();
+  static Future<void> disconnect() async {
+    await platformDisconnect();
+    notifyStatusChanged();
+  }
 
   /// Rakit byte ESC/POS standar untuk printer thermal 58mm (32 karakter) atau 80mm (48 karakter)
   static Uint8List buildEscPosReceipt({
