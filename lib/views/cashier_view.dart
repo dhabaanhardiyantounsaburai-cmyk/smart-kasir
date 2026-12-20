@@ -1034,26 +1034,101 @@ class _CashierViewState extends State<CashierView> {
                               ),
                             ],
                             const SizedBox(height: 10),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF4F46E5).withOpacity(0.08),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                                  SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      'Menunggu verifikasi otomatis dari HP Owner...',
-                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF4F46E5)),
+                            StreamBuilder<DocumentSnapshot>(
+                              stream: FirebaseFirestore.instance.collection('stores').doc(widget.ownerId).snapshots(),
+                              builder: (context, sSnap) {
+                                final sData = sSnap.hasData && sSnap.data!.exists
+                                    ? (sSnap.data!.data() as Map<String, dynamic>)
+                                    : <String, dynamic>{};
+                                final qrisBridgeActive = sData['qrisBridgeEnabled'] == true;
+                                final ownerOnlineFlag = sData['ownerOnline'] == true;
+                                final ownerLastSeenTs = sData['ownerLastSeen'] as Timestamp?;
+                                final ownerIsOnline = ownerOnlineFlag &&
+                                    ownerLastSeenTs != null &&
+                                    DateTime.now().difference(ownerLastSeenTs.toDate()).inSeconds <= 180;
+
+                                if (qrisBridgeActive) {
+                                  return Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981).withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: const Color(0xFF10B981).withOpacity(0.4)),
                                     ),
+                                    child: Column(
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF059669)),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                'QRIS Otomatis Aktif • Owner: ${ownerIsOnline ? 'Online' : 'Offline'}',
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xFF059669),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          ownerIsOnline
+                                              ? 'Menunggu uang masuk otomatis dari HP Owner...'
+                                              : 'HP Owner sedang offline/layar mati — tetap menunggu auto-verifikasi, atau langsung klik Bayar & Cetak manual jika bukti bayar sudah dicek.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(fontSize: 11, color: Colors.grey.shade700, height: 1.3),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                return Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF59E0B).withOpacity(0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.5)),
                                   ),
-                                ],
-                              ),
+                                  child: Column(
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFD97706)),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              'QRIS Manual • Owner: ${ownerIsOnline ? 'Online' : 'Offline'}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: Color(0xFFB45309),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'Auto-verifikasi sedang tidak aktif. Setelah cek bukti bayar dari pembeli, langsung klik "Bayar & Cetak" manual tanpa perlu menunggu!',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 11, color: Color(0xFF92400E), height: 1.3),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
                             CheckboxListTile(
                               dense: true,
