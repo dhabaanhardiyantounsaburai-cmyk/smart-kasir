@@ -405,6 +405,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   int _paperWidthMm = 58;
   bool _autoPrintEnabled = true;
   bool _isPrinterBusy = false;
+  int _settingTab = 0; // 0: Toko, 1: Printer, 2: QRIS & Notif, 3: Reset Data
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -502,25 +503,77 @@ class _StoreProfileViewState extends State<StoreProfileView> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) return const Center(child: CircularProgressIndicator());
+
+    Widget buildTabPill(int idx, IconData icon, String label, {Color activeColor = const Color(0xFF4F46E5)}) {
+      final active = _settingTab == idx;
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => _settingTab = idx),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: active ? activeColor : activeColor.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? activeColor : activeColor.withOpacity(0.28),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: active ? Colors.white : activeColor),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : activeColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: const EdgeInsets.all(20.0),
       child: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 620),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: Card(
             child: Padding(
-              padding: const EdgeInsets.all(28.0),
+              padding: const EdgeInsets.all(22.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Pengaturan Profil Toko', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const Row(
+                    children: [
+                      Icon(Icons.settings_rounded, color: Color(0xFF4F46E5), size: 24),
+                      SizedBox(width: 8),
+                      Text('Setting', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   Text(
-                    'Identitas ini akan tampil di Dashboard, Struk Pembelian, dan digunakan untuk login Staff.',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    'Atur identitas toko, printer thermal, QRIS & notifikasi, serta keamanan data.',
+                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      buildTabPill(0, Icons.storefront_rounded, 'Toko'),
+                      buildTabPill(1, Icons.print_rounded, 'Printer'),
+                      buildTabPill(2, Icons.qr_code_2_rounded, 'QRIS & Notif', activeColor: const Color(0xFF0891B2)),
+                      buildTabPill(3, Icons.shield_outlined, 'Reset Data', activeColor: const Color(0xFFEF4444)),
+                    ],
                   ),
                   const Divider(height: 28),
 
+                  if (_settingTab == 0) ...[
                   // Bagian Upload Logo Toko
                   Row(
                     children: [
@@ -602,14 +655,13 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       icon: _isSaving
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.save_rounded),
-                      label: Text(_isSaving ? 'Menyimpan...' : 'Simpan Profil Toko', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      label: Text(_isSaving ? 'Menyimpan...' : 'Simpan Setting Toko', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                       onPressed: _isSaving ? null : _save,
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  const Divider(),
-                  const SizedBox(height: 16),
+                  ],
 
+                  if (_settingTab == 1) ...[
                   // ==========================================
                   // PENGATURAN PRINTER THERMAL (BLUETOOTH / USB)
                   // ==========================================
@@ -837,9 +889,9 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       ],
                     ),
                   ),
+                  ],
 
-                  const SizedBox(height: 20),
-
+                  if (_settingTab == 2) ...[
                   // ==========================================
                   // PENGATURAN QRIS, SUARA & AUTO-VERIFIKASI
                   // ==========================================
@@ -1064,11 +1116,9 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       ],
                     ),
                   ),
+                  ],
 
-                  const SizedBox(height: 28),
-                  const Divider(),
-                  const SizedBox(height: 16),
-
+                  if (_settingTab == 3) ...[
                   // ==========================================
                   // ZONA BAHAYA: RESET DATA (KHUSUS OWNER)
                   // ==========================================
@@ -1135,6 +1185,7 @@ class _StoreProfileViewState extends State<StoreProfileView> {
                       ],
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

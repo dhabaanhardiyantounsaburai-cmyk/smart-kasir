@@ -12,6 +12,7 @@ import 'utils.dart';
 import 'barcode_service.dart';
 import 'voice_qris_service.dart';
 import 'owner_notif_service.dart';
+import 'splash_screen.dart';
 import 'views/dashboard_view.dart';
 import 'views/cashier_view.dart';
 import 'views/history_view.dart';
@@ -147,7 +148,20 @@ class _SmartKasirAppState extends State<SmartKasirApp> {
         ),
         useMaterial3: true,
       ),
-      home: SessionGate(toggleTheme: toggleTheme, isDarkMode: _isDarkMode),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final clampedScaler = mq.textScaler.clamp(
+          minScaleFactor: 0.94,
+          maxScaleFactor: 1.08,
+        );
+        return MediaQuery(
+          data: mq.copyWith(textScaler: clampedScaler),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: SmartKasirSplashScreen(
+        nextScreen: SessionGate(toggleTheme: toggleTheme, isDarkMode: _isDarkMode),
+      ),
     );
   }
 }
@@ -1637,7 +1651,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     'Buku Kas',
     'Barang',
     'Staff',
-    'Profil Toko',
+    'Setting',
   ];
 
   static const _menuIcons = [
@@ -1647,7 +1661,7 @@ class _OwnerDashboardShellState extends State<OwnerDashboardShell> {
     Icons.account_balance_wallet_rounded,
     Icons.inventory_2_rounded,
     Icons.badge_rounded,
-    Icons.storefront_rounded,
+    Icons.settings_rounded,
   ];
 
   @override

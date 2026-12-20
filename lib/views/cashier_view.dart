@@ -1022,7 +1022,7 @@ class _CashierViewState extends State<CashierView> {
                                   border: Border.all(color: Colors.amber.withOpacity(0.4)),
                                 ),
                                 child: const Text(
-                                  'QRIS Toko belum di-scan di menu Profil Toko.\nSilakan scan QRIS toko di Profil Toko agar kode QR otomatis tampil di sini, atau pembeli bisa scan stiker QRIS meja.',
+                                  'QRIS Toko belum di-scan di menu Setting.\nSilakan scan QRIS toko di menu Setting agar kode QR otomatis tampil di sini, atau pembeli bisa scan stiker QRIS meja.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(fontSize: 12, color: Color(0xFFB45309)),
                                 ),

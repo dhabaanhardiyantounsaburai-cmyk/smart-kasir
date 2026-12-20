@@ -29,6 +29,7 @@ class OwnerDashboardHomeView extends StatefulWidget {
 
 class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
   Timer? _presenceTimer;
+  String _analyticsRange = '30d'; // today, 7d, 30d, all
 
   @override
   void initState() {
@@ -286,13 +287,17 @@ class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
                                 onTap: () => onNavigate(5),
                               ),
                               _QuickActionButton(
-                                icon: Icons.storefront_rounded,
-                                label: 'Profil Toko',
+                                icon: Icons.settings_rounded,
+                                label: 'Setting',
                                 color: const Color(0xFF64748B),
                                 onTap: () => onNavigate(6),
                               ),
                             ],
                           ),
+                          const SizedBox(height: 24),
+
+                          // 3B. LAPORAN PRODUK TERLARIS & PRODUK PALING TIDAK LAKU
+                          _buildProductPerformanceSection(txDocs, prodDocs, isWide),
                           const SizedBox(height: 24),
 
                           // 4. TRANSAKSI TERAKHIR & STOK MENIPIS
@@ -320,6 +325,379 @@ class _OwnerDashboardHomeViewState extends State<OwnerDashboardHomeView> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildProductPerformanceSection(
+    List<QueryDocumentSnapshot> txDocs,
+    List<QueryDocumentSnapshot> prodDocs,
+    bool isWide,
+  ) {
+    final now = DateTime.now();
+    DateTime? cutoff;
+    if (_analyticsRange == 'today') {
+      cutoff = DateTime(now.year, now.month, now.day);
+    } else if (_analyticsRange == '7d') {
+      cutoff = now.subtract(const Duration(days: 7));
+    } else if (_analyticsRange == '30d') {
+      cutoff = now.subtract(const Duration(days: 30));
+    }
+
+    // Hitung total terjual & omzet per produk dari transaksi dalam periode terpilih
+    final Map<String, double> soldQtyById = {};
+    final Map<String, double> soldRevById = {};
+    final Map<String, double> soldQtyByName = {};
+    final Map<String, double> soldRevByName = {};
+    final Map<String, String> nameById = {};
+
+    for (final tx in txDocs) {
+      final d = tx.data() as Map<String, dynamic>;
+      final ts = d['createdAt'] as Timestamp?;
+      final dt = ts?.toDate();
+      if (cutoff != null && dt != null && dt.isBefore(cutoff)) continue;
+
+      final items = d['items'] as List<dynamic>? ?? [];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final id = (raw['id'] ?? '').toString();
+        final name = (raw['name'] ?? '').toString();
+        final qty = ((raw['qty'] ?? 0) as num).toDouble();
+        final sub = ((raw['subTotal'] ?? ((raw['price'] ?? 0) * qty)) as num).toDouble();
+        if (id.isNotEmpty) {
+          soldQtyById[id] = (soldQtyById[id] ?? 0) + qty;
+          soldRevById[id] = (soldRevById[id] ?? 0) + sub;
+          if (name.isNotEmpty) nameById[id] = name;
+        }
+        final normName = name.toLowerCase().trim();
+        if (normName.isNotEmpty) {
+          soldQtyByName[normName] = (soldQtyByName[normName] ?? 0) + qty;
+          soldRevByName[normName] = (soldRevByName[normName] ?? 0) + sub;
+        }
+      }
+    }
+
+    // Gabungkan dengan seluruh katalog produk toko agar produk yang 0 terjual ikut terdeteksi!
+    final List<Map<String, dynamic>> allStats = [];
+    final Set<String> accountedIds = {};
+
+    for (final pDoc in prodDocs) {
+      final d = pDoc.data() as Map<String, dynamic>;
+      final name = (d['name'] ?? 'Produk').toString();
+      final unit = (d['unit'] ?? 'Pcs').toString();
+      final stock = ((d['stock'] ?? 0) as num).toDouble();
+      final costPrice = ((d['costPrice'] ?? 0) as num).toDouble();
+      final qty = soldQtyById[pDoc.id] ?? soldQtyByName[name.toLowerCase().trim()] ?? 0.0;
+      final rev = soldRevById[pDoc.id] ?? soldRevByName[name.toLowerCase().trim()] ?? 0.0;
+      accountedIds.add(pDoc.id);
+      allStats.add({
+        'name': name,
+        'unit': unit,
+        'stock': stock,
+        'deadCapital': stock * costPrice,
+        'soldQty': qty,
+        'revenue': rev,
+      });
+    }
+
+    // Sertakan produk dari histori transaksi yang mungkin sudah dihapus dari katalog untuk daftar Terlaris
+    for (final entry in soldQtyById.entries) {
+      if (!accountedIds.contains(entry.key) && entry.value > 0) {
+        allStats.add({
+          'name': nameById[entry.key] ?? 'Produk',
+          'unit': 'Pcs',
+          'stock': 0.0,
+          'deadCapital': 0.0,
+          'soldQty': entry.value,
+          'revenue': soldRevById[entry.key] ?? 0.0,
+        });
+      }
+    }
+
+    final bestSellers = allStats.where((e) => (e['soldQty'] as double) > 0).toList()
+      ..sort((a, b) {
+        final cmp = (b['soldQty'] as double).compareTo(a['soldQty'] as double);
+        if (cmp != 0) return cmp;
+        return (b['revenue'] as double).compareTo(a['revenue'] as double);
+      });
+
+    final slowMovers = allStats.where((e) => (e['stock'] as double) > 0 || (e['soldQty'] as double) == 0).toList()
+      ..sort((a, b) {
+        final cmp = (a['soldQty'] as double).compareTo(b['soldQty'] as double);
+        if (cmp != 0) return cmp;
+        // Prioritaskan barang dengan modal/stok mengendap paling besar
+        return (b['deadCapital'] as double).compareTo(a['deadCapital'] as double);
+      });
+
+    final topBest = bestSellers.take(8).toList();
+    final topSlow = slowMovers.take(8).toList();
+
+    Widget buildRangeChip(String key, String label) {
+      final selected = _analyticsRange == key;
+      return ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : null,
+          ),
+        ),
+        selected: selected,
+        selectedColor: const Color(0xFF4F46E5),
+        onSelected: (_) => setState(() => _analyticsRange = key),
+        visualDensity: VisualDensity.compact,
+      );
+    }
+
+    final bestCard = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.local_fire_department_rounded, color: Color(0xFF10B981), size: 22),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Produk Terlaris',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Barang paling cepat laku — pastikan stok selalu aman',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+            ),
+            const Divider(height: 20),
+            if (topBest.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text(
+                    'Belum ada penjualan pada periode ini.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: topBest.length,
+                separatorBuilder: (_, __) => const Divider(height: 12),
+                itemBuilder: (_, idx) {
+                  final item = topBest[idx];
+                  final rank = idx + 1;
+                  final rankColor = rank == 1
+                      ? const Color(0xFFF59E0B)
+                      : rank == 2
+                          ? const Color(0xFF64748B)
+                          : rank == 3
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF4F46E5);
+                  return Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: rankColor.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '#$rank',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: rankColor),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item['name'].toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              'Omzet ${formatRupiah(item['revenue'] as num)} • Sisa stok: ${formatQty(item['stock'] as num)} ${item['unit']}',
+                              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${formatQty(item['soldQty'] as num)} terjual',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF059669)),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final slowCard = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.trending_down_rounded, color: Color(0xFFEF4444), size: 22),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Produk Paling Tidak Laku',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Barang jarang/belum laku — pertimbangkan promo atau kurangi restok',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+            ),
+            const Divider(height: 20),
+            if (topSlow.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text(
+                    'Belum ada data produk terdaftar.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: topSlow.length,
+                separatorBuilder: (_, __) => const Divider(height: 12),
+                itemBuilder: (_, idx) {
+                  final item = topSlow[idx];
+                  final sold = item['soldQty'] as double;
+                  final deadCap = item['deadCapital'] as double;
+                  final isZero = sold <= 0;
+                  return Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: (isZero ? Colors.redAccent : const Color(0xFFF59E0B)).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          isZero ? Icons.hourglass_empty_rounded : Icons.arrow_downward_rounded,
+                          size: 16,
+                          color: isZero ? Colors.redAccent : const Color(0xFFD97706),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item['name'].toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              'Stok: ${formatQty(item['stock'] as num)} ${item['unit']}${deadCap > 0 ? ' • Modal mengendap ${formatRupiah(deadCap)}' : ''}',
+                              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: (isZero ? Colors.redAccent : const Color(0xFFF59E0B)).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          isZero ? '0 terjual' : '${formatQty(sold)} terjual',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: isZero ? Colors.redAccent : const Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            const Text(
+              'Analisis Performa Produk',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                buildRangeChip('today', 'Hari Ini'),
+                buildRangeChip('7d', '7 Hari'),
+                buildRangeChip('30d', '30 Hari'),
+                buildRangeChip('all', 'Semua'),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (isWide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: bestCard),
+              const SizedBox(width: 16),
+              Expanded(child: slowCard),
+            ],
+          )
+        else ...[
+          bestCard,
+          const SizedBox(height: 14),
+          slowCard,
+        ],
+      ],
     );
   }
 
@@ -617,7 +995,7 @@ class _StatCard extends StatelessWidget {
                   child: Text(
                     title,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.grey.shade500),
                   ),
                 ),
                 Container(
@@ -635,14 +1013,14 @@ class _StatCard extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 value,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -0.5),
               ),
             ),
             Text(
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: Colors.grey.shade500),
             ),
           ],
         ),

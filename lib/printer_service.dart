@@ -350,7 +350,7 @@ class ThermalPrinterService {
 
     return {
       'ok': false,
-      'error': 'Printer Bluetooth belum terhubung. Hubungkan terlebih dahulu di menu Profil Toko.',
+      'error': 'Printer Bluetooth belum terhubung. Hubungkan terlebih dahulu di menu Setting.',
     };
   }
 
