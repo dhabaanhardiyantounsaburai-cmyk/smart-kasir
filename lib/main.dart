@@ -512,7 +512,7 @@ class LoginSelectionScreen extends StatelessWidget {
             isPosTabletApp
                 ? 'v$kAppVersion • Tablet POS Edition'
                 : isOwnerMobileApp
-                    ? 'v$kAppVersion • Owner & Admin Mobile'
+                    ? (kIsWeb ? 'v$kAppVersion • Web Portal Owner & Admin' : 'v$kAppVersion • Owner & Admin Mobile')
                     : 'v$kAppVersion • Web & Android POS',
             style: TextStyle(fontSize: 11, color: Colors.grey.shade500, fontWeight: FontWeight.w600),
           ),
@@ -940,9 +940,9 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
       final staffName = (staffData['name'] ?? username).toString();
       final staffDocId = matchedStaffDoc.id;
 
-      // BLOKIR LOGIN KASIR DI APLIKASI HP OWNER & ADMIN
+      // BLOKIR LOGIN KASIR DI APLIKASI HP OWNER & ADMIN / VERSI WEB
       if (isOwnerMobileApp && role.toLowerCase() == 'kasir') {
-        throw '⛔ Akun Kasir hanya bisa login di Tablet SMART KASIR POS!\nAplikasi HP ini khusus untuk Owner & Admin (Kelola Stok & Monitoring).';
+        throw '⛔ Akun Kasir hanya bisa login di Tablet SMART KASIR POS!\n${kIsWeb ? 'Versi Web' : 'Aplikasi HP'} ini khusus untuk Owner & Admin (Kelola Stok & Monitoring).';
       }
 
       // SINGLE-DEVICE LOCK (Khusus Admin & Kasir: 1 akun hanya bisa login di 1 perangkat)
