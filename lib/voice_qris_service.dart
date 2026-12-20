@@ -217,9 +217,23 @@ class QrisOwnerBridge {
     return prefs.getBool('smart_kasir_qris_bridge_enabled') ?? false;
   }
 
+  static Future<void> _syncNativeBridgeConfig({String? ownerId, bool? enabled}) async {
+    if (kIsWeb) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isEn = enabled ?? (prefs.getBool('smart_kasir_qris_bridge_enabled') ?? false);
+      final uid = ownerId ?? _activeOwnerId ?? (prefs.getString('owner_uid') ?? '');
+      await _channel.invokeMethod('saveBridgeConfig', {
+        'ownerId': uid,
+        'enabled': isEn,
+      });
+    } catch (_) {}
+  }
+
   static Future<void> setEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('smart_kasir_qris_bridge_enabled', enabled);
+    await _syncNativeBridgeConfig(enabled: enabled);
   }
 
   static Future<bool> isAndroidNotificationAccessGranted() async {
@@ -242,6 +256,7 @@ class QrisOwnerBridge {
   /// Mulai mendengarkan notifikasi QRIS masuk di HP Owner Android
   static void startForOwner(String ownerId) {
     _activeOwnerId = ownerId;
+    _syncNativeBridgeConfig(ownerId: ownerId);
     if (kIsWeb || _handlerRegistered) return;
     _handlerRegistered = true;
 

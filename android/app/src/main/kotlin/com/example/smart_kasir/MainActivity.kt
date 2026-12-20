@@ -177,6 +177,16 @@ class MainActivity : FlutterActivity() {
                     startActivity(intent)
                     result.success(true)
                 }
+                "saveBridgeConfig" -> {
+                    val ownerId = call.argument<String>("ownerId") ?: ""
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    getSharedPreferences(QrisNotificationListener.PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(QrisNotificationListener.KEY_OWNER_ID, ownerId)
+                        .putBoolean(QrisNotificationListener.KEY_ENABLED, enabled)
+                        .apply()
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
